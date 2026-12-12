@@ -8,7 +8,7 @@
   /* Lime for action and "on track"; orange for calories and fat; violet for protein and muscle. */
   --accent: #d4f53c; --ink: #12160a; --accent-text: #dcf76b; --accent-soft: #262d10; --accent-line: #5a6b1d;
   --acc-rgb: 212 245 60; --acc-hi: #f3ffb0; --acc-lo: #86a812; --map-on: var(--accent); --acc-bright: var(--accent); --logo-bg: #272d12;
-  --cal2: #ffb36b; --pro2: #cdbbff; --plan: var(--accent); --ring2: #ff4f8b; --ring4: #5b8cff;
+  --cal2: #ffb36b; --pro2: #cdbbff; --plan: var(--accent); --ring2: #ff4f8b; --ring4: #5b8cff; --accent-fill: var(--accent);
   --ok: #c6ef3a; --warn: #ffb547; --warn-soft: #3a2d14; --warn-line: #7a5a22; --bad: #ff5f5f; --bad-soft: #3d1a1c; --bad-line: #82343a;
   --fat: #ff8a3d; --muscle: #a98bff; --muscle-soft: #251f3d; --muscle-line: #574a94;
   --cal: #ff8a3d; --pro: #a98bff;
@@ -88,7 +88,7 @@ h1, h2, h3 { margin: 0; }
 .new-dot { position: absolute; top: -2px; inset-inline-end: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
 .title-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); flex: none; }
 .nav-fab-wrap { flex: 1; display: flex; justify-content: center; }
-.fab { width: 58px; height: 58px; margin-top: -24px; border-radius: 20px; border: 4px solid var(--bg); background: var(--accent); color: var(--ink); display: grid; place-items: center; box-shadow: var(--glow); }
+.fab { width: 58px; height: 58px; margin-top: -24px; border-radius: 20px; border: 4px solid var(--bg); background: var(--accent-fill); color: var(--ink); display: grid; place-items: center; box-shadow: var(--glow); }
 
 /* ── Cards and text ────────────────────────────────────── */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -133,7 +133,7 @@ h1, h2, h3 { margin: 0; }
   min-height: 48px; border-radius: 14px; border: 1px solid var(--line2); background: var(--surface2); color: var(--text);
   font-size: 14.5px; font-weight: 700; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
 }
-.btn.primary { border: none; background: var(--accent); color: var(--ink); font-weight: 800; }
+.btn.primary { border: none; background: var(--accent-fill); color: var(--ink); font-weight: 800; }
 .btn.primary.glow { box-shadow: var(--glow); }
 .btn.soft { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-text); }
 .btn.ghost { background: transparent; color: var(--sub); }
@@ -156,7 +156,7 @@ h1, h2, h3 { margin: 0; }
 .chip.sm { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
 .seg { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--line); }
 .seg button { flex: 1; min-height: 40px; border: none; border-radius: 10px; background: transparent; color: var(--sub); font-size: 13.5px; font-weight: 700; padding: 0 6px; }
-.seg button[aria-selected="true"] { background: var(--accent); color: var(--ink); }
+.seg button[aria-selected="true"] { background: var(--accent-fill); color: var(--ink); }
 
 /* ── Forms ─────────────────────────────────────────────── */
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
