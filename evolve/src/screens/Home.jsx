@@ -7,9 +7,9 @@ import { fmtDate, fmtNum, joinList, burnLine } from "../lib/i18n.js";
 import { localISO, addDays, dayRow, arrival } from "../lib/body.js";
 import { coerceNumber } from "../lib/core.js";
 import { MealChips } from "../sheets/Sheets.jsx";
-import { GROUPS, MUSCLE_NAMES } from "../lib/exercises.js";
-import { FRONT, BACK } from "../lib/bodymap.js";
-import { slotMuscles, regionLevels, mainView } from "../lib/muscles.js";
+import { GROUPS, MUSCLE_NAMES, logExerciseId } from "../lib/exercises.js";
+import { BODY3D } from "../lib/body3d.js";
+import { slotMuscles, musclesOf, regionLevels, mainView } from "../lib/muscles.js";
 import { planDayFor, nextPlanDay, slotMinutes, WEEKDAYS_FULL } from "../lib/plan.js";
 import { store } from "../lib/api.js";
 import { sessionFromPlanDay, exCount } from "./Train.jsx";
@@ -40,38 +40,85 @@ function sinceLast(tr) {
 
 
 // ── The body with today's muscles lit ──
-const VIEWS = { front: FRONT, back: BACK };
-const nums = (str) => str.trim().split(/\s+/).map(Number);
+// Our muscle regions → the parts of the drawn body (see lib/body3d.js).
+const SLUG = {
+  front: { "chest-upper": "chest", "chest-mid": "chest", "chest-lower": "chest", obliques: "obliques", "abs-upper": "abs", "abs-lower": "abs",
+    "biceps-long": "biceps", "biceps-short": "biceps", brachialis: "biceps", "tri-long": "triceps", neck: "trapezius", "delt-front": "deltoids",
+    "delt-side-f": "deltoids", abductors: "adductors", "quad-rf": "quadriceps", "quad-vm": "quadriceps", "quad-vl": "quadriceps", knees: "knees",
+    calves: "calves", brachiorad: "forearm", "forearm-flex": "forearm" },
+  back: { "traps-upper": "trapezius", "traps-mid": "trapezius", "traps-lower": "trapezius", "delt-rear": "deltoids", "delt-side-b": "deltoids",
+    "lats-upper": "upper-back", "lats-lower": "upper-back", "tri-long": "triceps", "tri-lateral": "triceps", "tri-medial": "triceps",
+    "lower-back": "lower-back", brachiorad: "forearm", "forearm-ext": "forearm", "glute-med": "gluteal", "glute-max": "gluteal", adductor: "adductors",
+    "ham-upper": "hamstring", "ham-lower": "hamstring", calves: "calves", "left-soleus": "calves", "right-soleus": "calves" },
+};
+const SOFT = new Set(["head", "hair", "hands", "feet", "ankles"]);   // shaded more gently, so they don't shine
+function slugLevels(muscles, view) {
+  const out = {};
+  for (const [r, lv] of Object.entries(regionLevels(muscles, view))) {
+    const s = SLUG[view][r];
+    if (s && out[s] !== "primary") out[s] = lv;
+  }
+  return out;
+}
 // Upper-body days show head to hips, leg days hips to feet, mixed days the whole body.
 // (A cut-off figure fades out at its lower edge.)
-function cropFor(levels, view) {
+function cropFor(body, lv) {
+  const [ax, ay, aw, ah] = body.all;
+  // Framed on the main muscles (helpers may fall outside the picture).
+  const main = Object.keys(lv).filter((s) => lv[s] === "primary");
   let y0 = Infinity, y1 = -Infinity;
-  for (const [region, polys] of VIEWS[view]) {
-    if (!levels[region]) continue;
-    for (const pts of polys) nums(pts).forEach((v, i) => { if (i % 2) { y0 = Math.min(y0, v); y1 = Math.max(y1, v); } });
+  for (const s of main.length ? main : Object.keys(lv)) { const b = body.box[s]; if (b) { y0 = Math.min(y0, b[1]); y1 = Math.max(y1, b[1] + b[3]); } }
+  const pad = aw * 0.04;
+  if (Number.isFinite(y0) && y1 <= ay + ah * 0.52) {   // up close, like a bust: head to the waist, hands out of the picture
+    const bottom = Math.max(ay + ah * 0.46, y1 + ah * 0.04);
+    return [ax + aw * 0.08, ay - pad, aw * 0.84, bottom - ay + pad];
   }
-  if (!Number.isFinite(y0)) return [0, 0, 100, 220];
-  if (y1 <= 126) return [0, 0, 100, 132];
-  if (y0 >= 92) return [0, 86, 100, 134];
-  return [0, 0, 100, 220];
+  if (Number.isFinite(y0) && y0 >= ay + ah * 0.4) {
+    const top = Math.min(ay + ah * 0.37, y0 - pad);   // waist to feet, between the hands
+    return [ax + aw * 0.23, top, aw * 0.54, ay + ah + pad - top];
+  }
+  return [ax - pad, ay - pad, aw + 2 * pad, ah + 2 * pad];
 }
-function BodyFigure({ muscles, view, height }) {
-  const lv = regionLevels(muscles, view);
-  const box = cropFor(lv, view);
-  const shapes = VIEWS[view];
+function BodyFigure({ muscles, view, height, sex }) {
+  const uid = React.useId().replace(/[^a-zA-Z0-9]/g, "");
+  const body = BODY3D[sex === "f" ? "f" : "m"][view];
+  const lv = slugLevels(muscles, view);
+  const box = cropFor(body, lv);
+  const [vx, vy, vw, vh] = body.vb;
+  const paths = (filter) => body.parts.filter(([s]) => filter(s)).flatMap(([s, ds]) => ds.map((d, i) => <path key={`${s}${i}`} d={d} />));
+  // Light from the upper left, in front of the body: each muscle bulges and catches a highlight.
+  const shade = (id, gloss) => (
+    <filter id={id} x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="10" result="bump" />
+      <feSpecularLighting in="bump" surfaceScale="7" specularConstant="1" specularExponent="24" style={{ lightingColor: "var(--fig-spec)" }} result="spec">
+        <fePointLight x={vx + vw * 0.32} y={vy + vh * 0.1} z={vw * 0.58} />
+      </feSpecularLighting>
+      <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn" />
+      <feDiffuseLighting in="bump" surfaceScale="7" diffuseConstant="1.1" lightingColor="#ffffff" result="diff"><feDistantLight azimuth="235" elevation="48" /></feDiffuseLighting>
+      <feComposite in="diff" in2="SourceAlpha" operator="in" result="diffIn" />
+      <feBlend in="SourceGraphic" in2="diffIn" mode="multiply" result="lit" />
+      <feComposite in="specIn" in2="lit" operator="arithmetic" k2={gloss} k3="1" />
+    </filter>
+  );
   return (
-    <svg viewBox={box.join(" ")} className={box[3] < 220 ? "cut" : undefined} style={{ height, width: (height * box[2]) / box[3] }} aria-hidden="true">
+    <svg viewBox={box.map((v) => Math.round(v)).join(" ")} className={box[1] > body.all[1] ? "cut-top" : box[3] < body.all[3] ? "cut" : undefined} style={{ height, width: (height * box[2]) / box[3] }} aria-hidden="true">
       <defs>
-        <linearGradient id="fig-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: "var(--fig-hi)" }} /><stop offset="1" style={{ stopColor: "var(--fig-lo)" }} /></linearGradient>
-        <linearGradient id="fig-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: "var(--acc-hi)" }} /><stop offset="0.5" style={{ stopColor: "var(--accent)" }} /><stop offset="1" style={{ stopColor: "var(--acc-lo)" }} /></linearGradient>
-        <filter id="fig-glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+        <linearGradient id={`b${uid}`} x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" style={{ stopColor: "var(--fig-hi)" }} /><stop offset="1" style={{ stopColor: "var(--fig-lo)" }} /></linearGradient>
+        <linearGradient id={`p${uid}`} x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" style={{ stopColor: "var(--fig-on-hi)" }} /><stop offset="0.5" style={{ stopColor: "var(--fig-on)" }} /><stop offset="1" style={{ stopColor: "var(--fig-on-lo)" }} /></linearGradient>
+        {shade(`s${uid}`, "0.6")}
+        {shade(`t${uid}`, "0.2")}
+        <filter id={`g${uid}`} x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16" /></filter>
       </defs>
-      {/* A solid silhouette under the muscles, so the seams read as muscle lines, not holes. */}
-      <g fill="var(--fig-lo)" stroke="var(--fig-lo)" strokeWidth="2.6" strokeLinejoin="round" opacity="0.9">{shapes.map(([r, polys]) => polys.map((pts, i) => <polygon key={`u${r}${i}`} points={pts} />))}</g>
-      <g>{shapes.map(([r, polys]) => (lv[r] === "primary" ? null : polys.map((pts, i) => (
-        <polygon key={`${r}${i}`} points={pts} fill={lv[r] ? "url(#fig-p)" : "url(#fig-b)"} fillOpacity={lv[r] ? 0.5 : 1} />
-      ))))}</g>
-      <g filter="url(#fig-glow)">{shapes.map(([r, polys]) => (lv[r] === "primary" ? polys.map((pts, i) => <polygon key={`${r}${i}`} points={pts} fill="url(#fig-p)" />) : null))}</g>
+      {/* The body's outline, dark, so the gaps between muscles read as creases */}
+      <path d={body.outline} fill="var(--fig-seam)" stroke="var(--fig-seam)" strokeWidth="6" strokeLinejoin="round" />
+      <g fill="var(--fig-on)" opacity="0.5" filter={`url(#g${uid})`}>{paths((s) => lv[s] === "primary")}</g>
+      <g filter={`url(#t${uid})`} fill={`url(#b${uid})`}>{paths((s) => SOFT.has(s) && !(sex === "f" && s === "hair"))}</g>
+      {sex === "f" && <g filter={`url(#t${uid})`} fill="var(--fig-hair)">{paths((s) => s === "hair")}</g>}
+      <g filter={`url(#s${uid})`}>
+        <g fill={`url(#b${uid})`}>{paths((s) => !lv[s] && !SOFT.has(s))}</g>
+        <g fill={`url(#p${uid})`} opacity="0.5">{paths((s) => lv[s] === "secondary")}</g>
+        <g fill={`url(#p${uid})`}>{paths((s) => lv[s] === "primary")}</g>
+      </g>
     </svg>
   );
 }
@@ -190,9 +237,12 @@ export default function Home() {
   const slots = active?.slots || [];
   const lit = useMemo(() => {
     const p = new Set(), sec = new Set();
-    slots.forEach((x) => { const m = slotMuscles(x); m.primary.forEach((k) => p.add(k)); m.secondary.forEach((k) => sec.add(k)); });
+    const add = (m) => { m.primary.forEach((k) => p.add(k)); m.secondary.forEach((k) => sec.add(k)); };
+    slots.forEach((x) => add(slotMuscles(x)));
+    // …and whatever was already logged today, wherever it was logged from.
+    (data.logs || []).forEach((l) => { if (String(l.date).slice(0, 10) === today) { const id = logExerciseId(l); if (id) add(musclesOf(id)); } });
     return { primary: [...p], secondary: [...sec].filter((k) => !p.has(k)) };
-  }, [slots]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [slots, data.logs, today]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState(null);
   const [spin, setSpin] = useState(false);
   const shown = view || mainView(lit);
@@ -235,7 +285,7 @@ export default function Home() {
         <span className="hero-side">{shown === "front" ? t("figFront") : t("figBack")}</span>
         <button type="button" className="hero-rot" onClick={rotate}><Icon name="rotate" size={16} />{t("rotate")}</button>
       </div>
-      <div className={`hero-fig${spin ? " spin" : ""}`}><BodyFigure muscles={lit} view={shown} height={236} /></div>
+      <div className={`hero-fig${spin ? " spin" : ""}`}><BodyFigure muscles={lit} view={shown} height={262} sex={data.profile?.sex} /></div>
       <div className="hero-text">
         <div className="hero-date"><i />{t("heroToday", { date: fmtDate(today, lang, "dm") })}</div>
         <h1 className="hero-title">{title}</h1>

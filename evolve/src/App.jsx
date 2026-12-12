@@ -85,7 +85,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     store.set("evolve_theme", theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f5f1" : "#0f1013");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f4f7f5" : "#0f1110");
   }, [theme]);
   useEffect(() => {
     document.documentElement.lang = lang;
