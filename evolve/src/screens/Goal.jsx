@@ -9,6 +9,7 @@ import { feasibility, consistency, goalDirection, localISO } from "../lib/body.j
 import { weeklySets } from "../lib/plan.js";
 import { reportPeriod } from "../lib/weekly.js";
 import { NewReportCard } from "../sheets/Weekly.jsx";
+import GoalProgress from "./GoalProgress.jsx";
 
 const TAG = { ok: "tagOk", warn: "tagWarn", bad: "tagBad", done: "tagDone" };
 const num = (s) => { const n = coerceNumber(s); return n == null ? null : n; };
@@ -94,6 +95,8 @@ export default function Goal() {
     <>
       <div className="screen-head"><div className="sub">{t("goalSub")}</div><h1>{t("goalTitle")}</h1></div>
       <NewReportCard />
+      <GoalProgress />
+      {goal && <div className="card-title" style={{ padding: "6px 2px 0" }}>{t("editGoal")}</div>}
       <Seg options={[["date", t("modeDate")], ["auto", t("modeAuto")]]} value={mode} onChange={setMode} label={t("goalTitle")} />
 
       <div className="card">

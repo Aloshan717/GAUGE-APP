@@ -34,6 +34,11 @@ const P = {
   copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></>,
   play: <path d="M8 5v14l11-7z" />,
+  rotate: <><path d="M20 11a8 8 0 0 0-14.6-4.5L3.5 9" /><path d="M3.5 4v5h5" /><path d="M4 13a8 8 0 0 0 14.6 4.5l1.9-2.5" /><path d="M20.5 20v-5h-5" /></>,
+  clock: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2" /><path d="M9.5 2.5h5" /></>,
+  layers: <><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></>,
+  sliders: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h10M18 18h2" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="16" cy="18" r="2" /></>,
+  egg: <path d="M12 3c3.5 0 6.5 5 6.5 10a6.5 6.5 0 0 1-13 0C5.5 8 8.5 3 12 3z" />,
   logo: <><path d="M4 16l5-5 3 3 7-7" /><path d="M14 7h5v5" /></>,
   eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
   repeat: <><path d="M17 2.5 20 5.5l-3 3" /><path d="M4 11V9.5a4 4 0 0 1 4-4h12" /><path d="M7 21.5 4 18.5l3-3" /><path d="M20 13v1.5a4 4 0 0 1-4 4H4" /></>,
@@ -56,9 +61,9 @@ export function Icon({ name, size = 20, stroke = 1.9, color = "currentColor", fl
 export const Logo = ({ big }) => (
   <span className={`logo${big ? " big" : ""}`}>
     <svg width={big ? 38 : 20} height={big ? 38 : 20} viewBox="0 0 24 24" fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.6" aria-hidden="true">
-      <path d="M6 19 L12 13.5 L18 19" stroke="#2FE57D" strokeOpacity="0.35" />
-      <path d="M6 14.5 L12 9 L18 14.5" stroke="#2FE57D" strokeOpacity="0.65" />
-      <path d="M6 10 L12 4.5 L18 10" stroke="#7DF5B0" />
+      <path d="M6 19 L12 13.5 L18 19" stroke="#D4F53C" strokeOpacity="0.35" />
+      <path d="M6 14.5 L12 9 L18 14.5" stroke="#D4F53C" strokeOpacity="0.65" />
+      <path d="M6 10 L12 4.5 L18 10" stroke="#E6FA8A" />
     </svg>
   </span>
 );

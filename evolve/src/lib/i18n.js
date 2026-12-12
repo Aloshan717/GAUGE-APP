@@ -41,6 +41,15 @@ export const STR = {
     etaAll: "At this pace you reach all three around {date} — {when}.", etaLate: "{n} days after your date", etaEarly: "{n} days before your date", etaOnTime: "right on time",
     etaUnknown: "A few more weigh-ins and scans and Evolve can tell when you'll arrive.",
     fuelTitle: "Today's fuel", synced: "Watch synced · {date}", notSynced: "Watch not synced",
+    // Home hero, daily balance, goal chart
+    heroToday: "Today · {date}", heroMin: "{n} min", nSets: "{n} sets", nSets1: "1 set", nSetsFew: "{n} sets",
+    startWorkout: "Start workout", continueWorkout: "Continue workout", seeWorkout: "See today's workout", heroDone: "{d} of {n} sets done",
+    rotate: "Rotate", changeMuscles: "Change today's muscles", restTitle: "Rest day", restNextLine: "Next: {name} · {day}", trainAnyway: "Train anyway",
+    pickLine: "Pick the muscles — Evolve builds the session.", figFront: "Front", figBack: "Back",
+    balTitle: "Daily balance", logFood: "Log food", kcalLeftLbl: "kcal left", kcalOverLbl: "kcal over", kcalTodayLbl: "kcal today", proLeftLine: "{n} g left", proOverLine: "{n} g over",
+    progressTitle: "Progress",
+    gcActual: "Actual", gcPlan: "Plan", gcPlanToday: "Plan today", gcStart: "Start {v}", gcGoal: "Goal · {date}", gcNow: "Now {v}",
+    gcSinceLast: "since last entry", gcStartLbl: "Start", gcGoalLbl: "Goal", stSlight: "A little behind", stEarly: "Too early", gsOk: "On track", editGoal: "Edit your goal",
     calLabel: "Calories", proLabel: "Protein", left: "{n} {u} left", over: "{n} {u} over", reachedFuel: "Target reached",
     eatenOf: "Eaten {n} of {t} {u}", vsLast: "vs {date}", vsPrevReading: "vs your previous reading", legendActual: "Actual", legendPlanned: "Planned by today", chartWeighIn: "Weigh-in", chartTap: "Tap a point for its date and value",
 
@@ -382,6 +391,14 @@ export const STR = {
     etaAll: "بهذه السرعة توصل للأهداف الثلاثة تقريباً {date} — {when}.", etaLate: "بعد موعدك بـ {n} يوم", etaEarly: "قبل موعدك بـ {n} يوم", etaOnTime: "في موعدك بالضبط",
     etaUnknown: "كم وزن وسكان زيادة ويقدر Evolve يقول لك متى توصل.",
     fuelTitle: "وقود اليوم", synced: "مزامنة الساعة · {date}", notSynced: "الساعة ما تزامنت",
+    heroToday: "اليوم · {date}", heroMin: "{n} د", nSets: "{n} مجموعة", nSets1: "مجموعة وحدة", nSetsFew: "{n} مجموعات",
+    startWorkout: "ابدأ التمرين", continueWorkout: "كمّل التمرين", seeWorkout: "شوف تمرين اليوم", heroDone: "{d} من {n} مجموعة خلصت",
+    rotate: "تدوير", changeMuscles: "غيّر عضلات اليوم", restTitle: "يوم راحة", restNextLine: "التالي: {name} · {day}", trainAnyway: "تمرّن على أي حال",
+    pickLine: "اختر العضلات و Evolve يبني لك الجلسة.", figFront: "أمام", figBack: "خلف",
+    balTitle: "ميزان اليوم", logFood: "سجّل أكل", kcalLeftLbl: "سعرة باقية", kcalOverLbl: "سعرة زيادة", kcalTodayLbl: "سعرة اليوم", proLeftLine: "باقي {n} جم", proOverLine: "زيادة {n} جم",
+    progressTitle: "مقدار التقدم",
+    gcActual: "الفعلي", gcPlan: "الخطة", gcPlanToday: "مكان الخطة اليوم", gcStart: "البداية {v}", gcGoal: "الهدف · {date}", gcNow: "الحين {v}",
+    gcSinceLast: "من آخر قياس", gcStartLbl: "البداية", gcGoalLbl: "الهدف", stSlight: "متأخر قليلاً", stEarly: "بدري نحكم", gsOk: "على الخطة", editGoal: "عدّل هدفك",
     calLabel: "السعرات", proLabel: "البروتين", left: "باقي {n} {u}", over: "زيادة {n} {u}", reachedFuel: "وصلت الهدف",
     eatenOf: "أكلت {n} من {t} {u}", vsLast: "عن {date}", vsPrevReading: "عن قراءتك السابقة", legendActual: "الفعلي", legendPlanned: "المخطط لليوم", chartWeighIn: "ميزان", chartTap: "اضغط على أي نقطة تشوف تاريخها وقيمتها",
 
@@ -690,6 +707,7 @@ export function fmtDate(iso, lang = "en", style = "short") {
   const opts = style === "long" ? { day: "numeric", month: "short", year: "numeric" }
     : style === "weekday" ? { weekday: "long", day: "numeric", month: "long" }
     : style === "day" ? { weekday: "short", day: "numeric", month: "short" }
+    : style === "dm" ? { day: "numeric", month: "long" }
     : { day: "numeric", month: "short" };
   if (lang === "ar" && style !== "weekday") opts.month = "long";
   return new Intl.DateTimeFormat(LOCALE[lang] || LOCALE.en, opts).format(d);
