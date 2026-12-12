@@ -63,7 +63,7 @@ function BodyFigure({ muscles, view, height }) {
     <svg viewBox={box.join(" ")} className={box[3] < 220 ? "cut" : undefined} style={{ height, width: (height * box[2]) / box[3] }} aria-hidden="true">
       <defs>
         <linearGradient id="fig-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: "var(--fig-hi)" }} /><stop offset="1" style={{ stopColor: "var(--fig-lo)" }} /></linearGradient>
-        <linearGradient id="fig-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f3ffb0" /><stop offset="0.5" style={{ stopColor: "var(--accent)" }} /><stop offset="1" stopColor="#86a812" /></linearGradient>
+        <linearGradient id="fig-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: "var(--acc-hi)" }} /><stop offset="0.5" style={{ stopColor: "var(--accent)" }} /><stop offset="1" style={{ stopColor: "var(--acc-lo)" }} /></linearGradient>
         <filter id="fig-glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.8" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
       </defs>
       {/* A solid silhouette under the muscles, so the seams read as muscle lines, not holes. */}
@@ -282,8 +282,8 @@ export default function Home() {
       </div>
       <div className="bal-body">
         <div className="bal-rows">
-          {meter("flame", t("calLabel"), kIn, dt.kcal, "kcal", "var(--cal)", "linear-gradient(90deg, var(--cal), #ffb36b)", burnLine(dt, t) || null)}
-          {meter("egg", t("proLabel"), pIn, targets?.protein, "g", "var(--pro)", "linear-gradient(90deg, var(--pro), #cdbbff)",
+          {meter("flame", t("calLabel"), kIn, dt.kcal, "kcal", "var(--cal)", "linear-gradient(90deg, var(--cal), var(--cal2))", burnLine(dt, t) || null)}
+          {meter("egg", t("proLabel"), pIn, targets?.protein, "g", "var(--pro)", "linear-gradient(90deg, var(--pro), var(--pro2))",
             pLeft == null ? null : pLeft > 0 ? t("proLeftLine", { n: fmtNum(pLeft) }) : pLeft === 0 ? t("reachedFuel") : t("proOverLine", { n: fmtNum(-pLeft) }))}
         </div>
         <KcalRing value={fmtNum(kLeft == null ? kIn : Math.abs(kLeft))} label={kLeft == null ? t("kcalTodayLbl") : kLeft < 0 ? t("kcalOverLbl") : t("kcalLeftLbl")} over={kLeft != null && kLeft < 0} />

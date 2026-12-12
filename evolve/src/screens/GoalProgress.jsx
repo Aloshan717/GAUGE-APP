@@ -1,6 +1,7 @@
-// Goal page, top: one sentence on how it's going, a chart per metric (what you
-// did vs. the straight line the plan draws from start to goal), and three tiles
-// with where you are, the change since your last entry, the start and the goal.
+// Goal page, top («دفتر» style): one sentence on how it's going, a chart per
+// metric (what you did vs. the dotted line the plan draws from start to goal),
+// then three columns: where you are, the change since your last entry, a bar from
+// start to goal with today's plan as a tick, and the status.
 import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { fmtDate, fmtNum, joinList } from "../lib/i18n.js";
@@ -9,6 +10,7 @@ import { coerceNumber } from "../lib/core.js";
 
 const KEYS = ["weight", "bodyFat", "muscle"];
 const LABEL = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
+const SHORT = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscleShort" };
 const BUCKET = { "On track": "ok", "Target reached": "done", "Slightly behind": "warn", Behind: "bad", "Wrong direction": "bad", "Date passed": "bad", "Just started": "early" };
 const STATUS = {
   "On track": ["gsOk", "var(--ok)"], "Target reached": ["stDone", "var(--ok)"], "Slightly behind": ["stSlight", "var(--warn)"],
@@ -30,7 +32,7 @@ export function sinceLast(tr) {
 // A few round numbers for the side of the chart.
 function ticks(lo, hi) {
   const span = hi - lo || 1;
-  const step = [0.2, 0.5, 1, 2, 2.5, 5, 10].find((s) => span / s <= 4.5) || 20;
+  const step = [0.2, 0.5, 1, 2, 5, 10].find((s) => span / s <= 5) || 20;
   const out = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(2));
   return out;
@@ -39,17 +41,24 @@ function ticks(lo, hi) {
 function Chart({ tr, k, unit }) {
   const { t, lang } = useApp();
   const rtl = lang === "ar";
-  const W = 340, H = 232, L = 30, R = 16, T = 30, B = 30;
+  const W = 350, H = 196, L = 30, R = 6, T = 26, B = 22;
   const field = tr.field;
-  const now = Date.now();
   // The readings since the goal began (the starting reading may sit a few days before it).
   const startT = tr.startDate ? ms(tr.startDate) : null;
   const all = (tr.points || []).map((p) => ({ t: ms(p.date), v: coerceNumber(p[field]), date: p.date, scan: k !== "weight" || p.source === "scan" })).filter((p) => p.v != null);
   let pts = startT != null ? all.filter((p) => p.t >= startT - 14 * DAY) : all;
   if (startT != null && pts.length) {
     const firstIn = pts.findIndex((p) => p.t >= startT);
-    const lead = firstIn > 0 ? firstIn - 1 : 0;   // keep only the one reading right before the start
-    pts = pts.slice(firstIn === -1 ? Math.max(0, pts.length - 1) : lead);
+    pts = pts.slice(firstIn === -1 ? Math.max(0, pts.length - 1) : Math.max(0, firstIn - 1));   // keep the one reading right before the start
+  }
+  // The last InBody scan before today's reading, for the little note on the weight chart.
+  const scan = k === "weight" ? [...pts].reverse().find((q, i) => i > 0 && q.scan) : null;
+  // One dot a week (the week's last reading) so daily weigh-ins don't pile up; the latest always shows.
+  if (pts.length > 1) {
+    const first = pts[0], last = pts[pts.length - 1], wk = new Map();
+    pts.forEach((p) => { const w = Math.floor((p.t - first.t) / (7 * DAY)); if (w > 0) wk.set(w, p); });
+    pts = [first, ...wk.values()];
+    if (pts[pts.length - 1] !== last) pts.push(last);
   }
   if (!pts.length) return <div className="small muted" style={{ padding: "20px 0", textAlign: "center" }}>{t("noTrend")}</div>;
 
@@ -58,83 +67,61 @@ function Chart({ tr, k, unit }) {
   const t0 = Math.min(pts[0].t, startT ?? pts[0].t), t1 = Math.max(endT, pts[pts.length - 1].t, t0 + DAY);
   const vals = [...pts.map((p) => p.v), ...(tr.target != null ? [tr.target] : []), ...(tr.start != null ? [tr.start] : [])];
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = (hi - lo) * 0.12 || 1;
+  const pad = (hi - lo) * 0.08 || 1;
   lo -= pad; hi += pad;
-  const x = (tt) => L + ((tt - t0) / (t1 - t0)) * (W - L - R);
+  const x = (tt) => L + 6 + ((tt - t0) / (t1 - t0)) * (W - L - R - 12);
   const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
   const last = pts[pts.length - 1];
-  const p = tr.pace;
-  const tone = p ? (STATUS[p.status] || [, "var(--sub)"])[1] : "var(--text)";
-  // Text anchors read the same in both languages (Arabic text runs right to left).
-  const anc = (side) => (side === "middle" ? "middle" : (side === "left") !== rtl ? "start" : "end");
+  // Arabic labels read right to left; anchors are given as the side the text grows from.
+  const anc = (side) => ((side === "left") !== rtl ? "start" : "end");
   const dir = rtl ? "rtl" : "ltr";
-  const unitTxt = unit === "%" ? "%" : ` ${t("kg")}`;
-  const val = (v) => `${fmtNum(v, 1)}${unitTxt}`;
+  const val = (v) => `${fmtNum(v, 1)}${unit === "%" ? "%" : ` ${t("kg")}`}`;
+  const down = tr.target != null && tr.start != null ? tr.target < tr.start : (tr.direction || 0) < 0;
 
   // Month names along the bottom, never touching.
   const months = [];
-  const d = new Date(t0); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setHours(0, 0, 0, 0);
+  const d = new Date(t0); d.setDate(1); d.setHours(0, 0, 0, 0);
+  if (d.getTime() < t0) d.setMonth(d.getMonth() + 1);
   let lastX = -99;
   for (; d.getTime() <= t1; d.setMonth(d.getMonth() + 1)) {
     const xx = x(d.getTime());
-    if (xx - lastX < 44 || xx > W - R - 12) continue;
+    if (xx - lastX < 46 || xx > W - 20) continue;
     months.push({ xx, label: new Intl.DateTimeFormat(rtl ? "ar" : "en-GB", { month: rtl ? "long" : "short" }).format(d) });
     lastX = xx;
   }
-  const planNow = hasPlan && now > startT && now < endT ? tr.start + ((now - startT) / (endT - startT)) * (tr.target - tr.start) : null;
-  const latestScan = k === "weight" ? [...pts].reverse().find((q) => q.scan) : null;
-  const sx = x(pts[0].t), sy = y(tr.start ?? pts[0].v);
   const gx = x(endT), gy = tr.target != null ? y(tr.target) : null;
-  const above = (yy) => (yy - T > 16 ? yy - 9 : yy + 17);
-  // Labels sit on the side away from the line: on a way down, the start above and the goal
-  // below; on a way up, the reverse.
-  const down = tr.target != null && tr.start != null ? tr.target < tr.start : (tr.direction || 0) < 0;
 
   return (
-    <div className="gchart ltr">
+    <div className="gp-chart ltr">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${t(LABEL[k])}: ${pts.map((q) => `${fmtDate(q.date, lang)} ${fmtNum(q.v, 1)}`).join(", ")}`}>
         {ticks(lo, hi).map((v) => (
           <g key={v}>
-            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeWidth="1" />
-            <text x={L - 6} y={y(v) + 3.5} textAnchor="end" className="gc-ax">{fmtNum(v, 1)}</text>
+            <line x1={L} x2={W} y1={y(v)} y2={y(v)} stroke="var(--line2)" strokeWidth="1" />
+            <text x="0" y={y(v) + 4} className="gp-ax">{fmtNum(v, 1)}</text>
           </g>
         ))}
-        {months.map((m) => <text key={m.label} x={m.xx} y={H - 6} textAnchor="middle" className="gc-ax" direction={dir}>{m.label}</text>)}
-        {hasPlan && <line x1={x(startT)} y1={y(tr.start)} x2={gx} y2={gy} stroke="var(--muted)" strokeWidth="1.4" strokeDasharray="4 4" />}
-        {tr.target != null && <line x1={x(last.t)} y1={y(last.v)} x2={gx} y2={gy} stroke={tone} strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
-        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
-        {pts.slice(0, -1).map((q) => (q.scan && k === "weight"
-          ? <rect key={q.t} x={x(q.t) - 3.4} y={y(q.v) - 3.4} width="6.8" height="6.8" rx="1.2" transform={`rotate(45 ${x(q.t)} ${y(q.v)})`} fill="var(--accent)" stroke="var(--surface)" strokeWidth="1.2" />
-          : <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="2.6" fill="var(--text)" />))}
-        {latestScan && latestScan !== last && (
-          <text x={x(latestScan.t)} y={above(y(latestScan.v))} textAnchor="middle" className="gc-note" direction={dir}>{`InBody · ${fmtDate(latestScan.date, lang)}`}</text>
-        )}
-        {planNow != null && <circle cx={x(now)} cy={y(planNow)} r="4.2" fill="var(--surface)" stroke="var(--text)" strokeWidth="1.6" />}
-        {/* Start */}
-        {tr.start != null && (
+        {months.map((m) => <text key={m.label} x={m.xx} y={H - 3} textAnchor="middle" className="gp-mo" direction={dir}>{m.label}</text>)}
+        {/* The plan: a straight dotted line from the start to the goal */}
+        {hasPlan && <line x1={x(startT)} y1={y(tr.start)} x2={gx} y2={gy} stroke="var(--plan)" strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
+        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" />}
+        {pts.map((q, i) => (i === pts.length - 1
+          ? <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="5" fill="var(--plan)" stroke="var(--bg)" strokeWidth="2" />
+          : <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="3" fill="var(--bg)" stroke="var(--text)" strokeWidth="1.4" />))}
+        {scan && (
           <g>
-            <circle cx={sx} cy={sy} r="3.6" fill="var(--surface)" stroke="var(--muted)" strokeWidth="1.6" />
-            <text x={sx - 2} y={down ? sy - 11 : sy + 19} textAnchor={anc("left")} className="gc-lbl" direction={dir}>{t("gcStart", { v: val(tr.start) })}</text>
+            <line x1={x(scan.t) - 2} y1={y(scan.v) + (down ? 6 : -6)} x2={x(scan.t) - 14} y2={y(scan.v) + (down ? 26 : -26)} stroke="var(--sub)" strokeWidth="0.8" />
+            <text x={x(scan.t) - 16} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
           </g>
         )}
-        {/* Goal: a flag at the target on the target date */}
+        {/* The goal: a flag where the plan ends */}
         {gy != null && (
           <g>
-            <path d={`M${gx} ${gy} v-17`} stroke="var(--text)" strokeWidth="1.6" />
-            <path d={`M${gx} ${gy - 17} l-11 3.5 l11 3.5 z`} fill={tone} />
-            <circle cx={gx} cy={gy} r="3" fill="var(--surface)" stroke="var(--text)" strokeWidth="1.6" />
-            <text x={gx + 2} y={down ? gy + 19 : gy - 12} textAnchor={anc("right")} className="gc-lbl" direction={dir}>{`${t("gcGoalLbl")} ${val(tr.target)} · ${fmtDate(tr.targetDate, lang)}`}</text>
+            <line x1={gx} y1={gy} x2={gx} y2={gy - 22} stroke="var(--text)" strokeWidth="1" />
+            <path d={`M${gx} ${gy - 22} l-14 4 l14 4z`} fill="var(--plan)" />
+            <text x={gx + 2} y={down ? gy + 16 : gy - 28} textAnchor={anc("right")} className="gp-tag" direction={dir}>{`${val(tr.target)} · ${fmtDate(tr.targetDate, lang)}`}</text>
           </g>
         )}
-        {/* Now */}
-        <circle cx={x(last.t)} cy={y(last.v)} r="7" fill={tone} opacity="0.22" />
-        <circle cx={x(last.t)} cy={y(last.v)} r="4.4" fill={tone} stroke="var(--surface)" strokeWidth="1.5" />
       </svg>
-      <div className="gc-legend" dir={dir}>
-        <span><i className="l-act" />{t("gcActual")}</span>
-        {hasPlan && <span><i className="l-plan" />{t("gcPlan")}</span>}
-        {planNow != null && <span><i className="l-now" />{t("gcPlanToday")}</span>}
-      </div>
     </div>
   );
 }
@@ -162,49 +149,51 @@ export default function GoalProgress() {
         eta = t("etaAll", { date: fmtDate(lastD, lang), when });
       }
     }
-    return { head, eta };
+    return [head, eta].filter(Boolean).join(" ");
   }, [tracks, goal?.target_date, lang, t]);
 
   if (!goal) return null;
   const tr = tracks[tab];
   return (
-    <div className="card gprog">
-      {summary.head && <div className="gp-head">{summary.head}</div>}
-      {summary.eta && <div className="small sub">{summary.eta}</div>}
+    <section className="gp">
+      {summary && <p className="gp-sum">{summary}</p>}
       <div className="gp-tabs" role="tablist">
         {KEYS.map((k) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(LABEL[k])}</button>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(SHORT[k])}</button>
         ))}
       </div>
       {tr ? <Chart tr={tr} k={tab} unit={tab === "bodyFat" ? "%" : "kg"} /> : null}
-      <div className="gp-tiles">
+      <div className="gp-legend">
+        <span><i className="l-act" />{t("gcActual")}</span>
+        <span><i className="l-plan" />{t("gcPlan")}</span>
+        <span><i className="l-now" />{t("gcPlanToday")}</span>
+      </div>
+      <div className="gp-cols">
         {KEYS.map((k) => {
           const x = tracks[k];
           const ch = sinceLast(x);
           const p = x?.pace;
-          const [sKey, sColor] = p ? STATUS[p.status] || ["stEarly", "var(--sub)"] : [null, null];
+          const [sKey, sColor] = p ? STATUS[p.status] || ["stEarly", "var(--sub)"] : [null, "var(--sub)"];
           return (
-            <button key={k} type="button" className="gp-tile" aria-pressed={tab === k} onClick={() => setTab(k)}>
-              <span className="gp-top">
-                <span className="gp-l">{t(LABEL[k])}</span>
-                {p && <b className="gp-pct ltr" style={{ color: sColor }}>{Math.round(p.progress)}%</b>}
+            <button key={k} type="button" className="gp-col" aria-pressed={tab === k} onClick={() => setTab(k)}>
+              <span className="gp-l">{t(SHORT[k])}</span>
+              <span className="gp-v"><span className="gp-n">{x?.curr != null ? fmtNum(x.curr, 1) : "—"}</span> <span className="gp-u">{unitOf(k)}</span></span>
+              <span className="gp-ch" title={ch ? fmtDate(ch.date, lang) : undefined}>
+                {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? "—" : t("noReading")}
               </span>
-              <span className="gp-v"><span className="num">{x?.curr != null ? fmtNum(x.curr, 1) : "—"}</span> <span className="gp-u">{unitOf(k)}</span></span>
-              {ch ? (
-                <span className="gp-ch" title={fmtDate(ch.date, lang)}>
-                  <b style={{ color: ch.color }}>{ch.d === 0 ? "=" : ch.d < 0 ? "▼" : "▲"} {fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ` ${t("kg")}`}</b>
-                  <span>{t("gcSinceLast")}</span>
-                </span>
-              ) : <span className="gp-ch muted">{x?.curr != null ? "—" : t("noReading")}</span>}
-              {sKey && <span className="gp-st" style={{ color: sColor }}><i style={{ background: sColor }} />{t(sKey)}</span>}
-              <span className="gp-se">
+              <span className="gp-bar">
+                <span className="fill" style={{ width: `${p ? Math.round(p.progress) : 0}%`, background: sColor }} />
+                {p?.elapsed != null && <span className="tick" style={{ insetInlineStart: `${Math.round(p.elapsed)}%` }} />}
+              </span>
+              <span className="gp-ends">
                 <span>{t("gcStartLbl")} <b className="ltr">{x?.start != null ? fmtNum(x.start, 1) : "—"}</b></span>
                 <span>{t("gcGoalLbl")} <b className="ltr">{x?.target != null ? fmtNum(x.target, 1) : "—"}</b></span>
               </span>
+              {sKey && <span className="gp-st" style={{ color: sColor }}>{t(sKey)}</span>}
             </button>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

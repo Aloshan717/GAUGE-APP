@@ -48,8 +48,8 @@ export const STR = {
     pickLine: "Pick the muscles — Evolve builds the session.", figFront: "Front", figBack: "Back",
     balTitle: "Daily balance", logFood: "Log food", kcalLeftLbl: "kcal left", kcalOverLbl: "kcal over", kcalTodayLbl: "kcal today", proLeftLine: "{n} g left", proOverLine: "{n} g over",
     progressTitle: "Progress",
-    gcActual: "Actual", gcPlan: "Plan", gcPlanToday: "Plan today", gcStart: "Start {v}", gcGoal: "Goal · {date}", gcNow: "Now {v}",
-    gcSinceLast: "since last entry", gcStartLbl: "Start", gcGoalLbl: "Goal", stSlight: "A little behind", stEarly: "Too early", gsOk: "On track", editGoal: "Edit your goal",
+    gcActual: "Actual", gcPlan: "Plan", gcPlanToday: "Plan today",
+    gcSinceLast: "since last", gcStartLbl: "Start", gcGoalLbl: "Goal", stSlight: "A little behind", stEarly: "Too early", gsOk: "On track", mMuscleShort: "Muscle", editGoal: "Edit your goal",
     calLabel: "Calories", proLabel: "Protein", left: "{n} {u} left", over: "{n} {u} over", reachedFuel: "Target reached",
     eatenOf: "Eaten {n} of {t} {u}", vsLast: "vs {date}", vsPrevReading: "vs your previous reading", legendActual: "Actual", legendPlanned: "Planned by today", chartWeighIn: "Weigh-in", chartTap: "Tap a point for its date and value",
 
@@ -397,8 +397,8 @@ export const STR = {
     pickLine: "اختر العضلات و Evolve يبني لك الجلسة.", figFront: "أمام", figBack: "خلف",
     balTitle: "ميزان اليوم", logFood: "سجّل أكل", kcalLeftLbl: "سعرة باقية", kcalOverLbl: "سعرة زيادة", kcalTodayLbl: "سعرة اليوم", proLeftLine: "باقي {n} جم", proOverLine: "زيادة {n} جم",
     progressTitle: "مقدار التقدم",
-    gcActual: "الفعلي", gcPlan: "الخطة", gcPlanToday: "مكان الخطة اليوم", gcStart: "البداية {v}", gcGoal: "الهدف · {date}", gcNow: "الحين {v}",
-    gcSinceLast: "من آخر قياس", gcStartLbl: "البداية", gcGoalLbl: "الهدف", stSlight: "متأخر قليلاً", stEarly: "بدري نحكم", gsOk: "على الخطة", editGoal: "عدّل هدفك",
+    gcActual: "الفعلي", gcPlan: "الخطة", gcPlanToday: "مكان الخطة اليوم",
+    gcSinceLast: "من آخر قياس", gcStartLbl: "البداية", gcGoalLbl: "الهدف", stSlight: "متأخر قليلاً", stEarly: "بدري نحكم", gsOk: "على الخطة", mMuscleShort: "العضل", editGoal: "عدّل هدفك",
     calLabel: "السعرات", proLabel: "البروتين", left: "باقي {n} {u}", over: "زيادة {n} {u}", reachedFuel: "وصلت الهدف",
     eatenOf: "أكلت {n} من {t} {u}", vsLast: "عن {date}", vsPrevReading: "عن قراءتك السابقة", legendActual: "الفعلي", legendPlanned: "المخطط لليوم", chartWeighIn: "ميزان", chartTap: "اضغط على أي نقطة تشوف تاريخها وقيمتها",
 

@@ -94,8 +94,8 @@ export default function Goal() {
   return (
     <>
       <div className="screen-head"><div className="sub">{t("goalSub")}</div><h1>{t("goalTitle")}</h1></div>
-      <NewReportCard />
       <GoalProgress />
+      <NewReportCard />
       {goal && <div className="card-title" style={{ padding: "6px 2px 0" }}>{t("editGoal")}</div>}
       <Seg options={[["date", t("modeDate")], ["auto", t("modeAuto")]]} value={mode} onChange={setMode} label={t("goalTitle")} />
 
