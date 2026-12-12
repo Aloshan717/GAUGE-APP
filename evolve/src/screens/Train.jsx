@@ -125,7 +125,7 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
   const extra = session.extra?.[slot.id] || 0;
   const rows = Math.max(slot.sets + extra, done.length);
   const complete = rows > 0 && saved >= rows;
-  const recText = t(`recT_${rec.kind}`, { w: fmtNum(rec.weight, 2), r: rec.reps, lo: slot.reps[0], hi: slot.reps[1] });
+  const recText = t(`recT_${rec.kind}`, { w: fmtNum(rec.weight, 2), r: rec.reps, lo: slot.reps[0], hi: slot.reps[1], n: rec.n, next: rec.next, from: rec.kind === "reps" ? rec.from : fmtNum(rec.from, 2) });
   const bodyweight = ex.equip.length === 1 && ex.equip[0] === "body";
   const name = ex.name[L(lang)];
   const main = muscleNames(works.primary, lang), helps = muscleNames(works.secondary, lang);

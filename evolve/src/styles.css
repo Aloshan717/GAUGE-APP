@@ -281,7 +281,7 @@ button.ex-media { position: relative; }
 button.pick-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: none; background: none; padding: 0; color: inherit; text-align: start; }
 .rec { display: flex; align-items: flex-start; gap: 8px; border-radius: 12px; padding: 9px 11px; background: var(--surface2); border: 1px solid var(--line2); font-size: 12.5px; line-height: 1.45; }
 .rec b { white-space: nowrap; }
-.rec.up { background: var(--accent-soft); border-color: var(--accent-line); } .rec.up b { color: var(--accent-text); }
+.rec.up, .rec.more, .rec.reps { background: var(--accent-soft); border-color: var(--accent-line); } .rec.up b, .rec.more b, .rec.reps b { color: var(--accent-text); }
 .rec.stall, .rec.down { background: var(--warn-soft); border-color: var(--warn-line); } .rec.stall b, .rec.down b { color: var(--warn); }
 .rec.fresh { background: var(--muscle-soft); border-color: var(--muscle-line); } .rec.fresh b { color: var(--muscle); }
 .sets { display: flex; flex-direction: column; gap: 12px; }

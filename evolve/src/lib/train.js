@@ -158,11 +158,30 @@ const minAtTop = (sess) => Math.min(...atTop(sess).map((s) => s.reps));
 const maxAtTop = (sess) => Math.max(...atTop(sess).map((s) => s.reps));
 const roundTo = (kg, step) => (step > 0 ? Math.round(kg / step) * step : Math.round(kg));
 
-// Double progression: work up the rep range at one weight; when every set
-// reaches the top of the range, add the smallest step and start again.
-// Returns { kind, weight, reps } — the UI turns it into a sentence.
-//   fresh: no history · up: add weight · same: add a rep · hold: same weight, reach the range
-//   down: missed the range twice → lighter · stall: no progress for 3 sessions · reps: bodyweight, add reps
+// Sessions at one weight before the app asks for more: one good day is not
+// enough — you own a weight once you've done it three times.
+export const HOLD_SESSIONS = 3;
+const totalReps = (sess) => sess.sets.reduce((a, s) => a + s.reps, 0);
+
+// How many sessions in a row, newest first, were at this level: the same top
+// weight (for bodyweight work, also the same best set, since reps are the load).
+function sessionsAtLevel(history, bodyweight) {
+  const level = (h) => (bodyweight ? `${top(h)}|${maxAtTop(h)}` : top(h));
+  const at = level(history[0]);
+  let n = 0;
+  for (const h of history) {
+    if (!h.sets.length || level(h) !== at) break;
+    n++;
+  }
+  return n;
+}
+
+// Double progression, one step at a time: keep a weight for 3 sessions, then
+// add weight (every set reached the top of the range) or a rep (it didn't).
+// Returns { kind, weight, reps, n } — the UI turns it into a sentence.
+//   fresh: no history · same: repeat it, session n+1 of 3 · hold: same weight, reach the range
+//   up: 3 sessions done, add weight · more: 3 sessions done, add a rep · reps: bodyweight, add 2 reps
+//   down: missed the range twice → lighter · stall: 6+ sessions on one weight with no gain
 export function recommend(exerciseId, history, [lo, hi]) {
   const last = history?.[0];
   if (!last || !last.sets.length) return { kind: "fresh", weight: null, reps: Math.max(lo, hi - 2) };
@@ -170,26 +189,28 @@ export function recommend(exerciseId, history, [lo, hi]) {
   const minR = minAtTop(last), maxR = maxAtTop(last);
   const step = weightStep(exerciseId, w);
   const allEasy = last.sets.every((s) => s.effort === "easy");
+  const n = sessionsAtLevel(history, step === 0);
 
-  if (minR >= hi) {
-    if (step === 0) return { kind: "reps", weight: w, reps: hi + 2, from: w };
-    return { kind: "up", weight: +(w + (allEasy ? step * 2 : step)).toFixed(2), reps: lo, from: w };
-  }
-
-  const recent = history.slice(0, 3);
-  const plateau = recent.length === 3 &&
-    recent.every((h) => top(h) === w) &&
-    recent[0].sets.reduce((a, s) => a + s.reps, 0) <= recent[2].sets.reduce((a, s) => a + s.reps, 0);
-  if (plateau) return { kind: "stall", weight: w, reps: Math.min(maxR + 1, hi), sessions: 3 };
-
+  // Too heavy: under the range twice running at this weight → lighter.
   if (minR < lo) {
     const prev = history[1];
     if (prev && top(prev) === w && minAtTop(prev) < lo) {
-      return { kind: "down", weight: Math.max(0, roundTo(w * 0.9, step || 1)), reps: Math.min(hi, lo + 2), from: w };
+      return { kind: "down", weight: Math.max(0, roundTo(w * 0.9, step || 1)), reps: Math.min(hi, lo + 2), from: w, n };
     }
-    return { kind: "hold", weight: w, reps: lo };
+    return { kind: "hold", weight: w, reps: lo, n };
   }
-  return { kind: "same", weight: w, reps: Math.min(maxR + 1, hi) };
+  // Not yet three sessions at this weight: repeat it.
+  if (n < HOLD_SESSIONS) return { kind: "same", weight: w, reps: maxR, n, next: n + 1 };
+
+  // Twice the hold and the reps haven't moved since the last three sessions → stuck.
+  if (n >= HOLD_SESSIONS * 2 && totalReps(last) <= totalReps(history[HOLD_SESSIONS])) {
+    return { kind: "stall", weight: w, reps: Math.min(maxR + 1, hi), n };
+  }
+  if (minR >= hi) {
+    if (step === 0) return { kind: "reps", weight: w, reps: maxR + 2, from: maxR, n };
+    return { kind: "up", weight: +(w + (allEasy ? step * 2 : step)).toFixed(2), reps: lo, from: w, n };
+  }
+  return { kind: "more", weight: w, reps: Math.min(maxR + 1, hi), n };
 }
 
 // "75×12 · 75×12 · 75×11"

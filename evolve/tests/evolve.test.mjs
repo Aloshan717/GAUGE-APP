@@ -108,29 +108,65 @@ test("home session uses only home equipment", () => {
 
 // ── Advice (double progression) ──
 const hist = (...sessions) => sessions.map(([date, sets]) => ({ date, sets: sets.map(([w, r, effort]) => ({ weight_kg: w, reps: r, effort })) }));
-test("all sets at the top of the range → add the smallest step", () => {
+const at = (w, r, n, from = -3, every = 4, effort) => Array.from({ length: n }, (_, i) => [day(from - i * every), [[w, r, effort], [w, r, effort], [w, r, effort]]]);
+test("one good session is not enough: repeat the weight, session 2 of 3", () => {
   const r = recommend("bench_press", hist([day(-3), [[75, 12], [75, 12], [75, 12]]]), [8, 12]);
-  assert.equal(r.kind, "up"); assert.equal(r.weight, 77.5); assert.equal(r.reps, 8);
+  assert.equal(r.kind, "same"); assert.equal(r.weight, 75); assert.equal(r.reps, 12); assert.equal(r.next, 2);
 });
-test("easy sets at the top → bigger jump", () => {
-  const r = recommend("bench_press", hist([day(-3), [[75, 12, "easy"], [75, 12, "easy"], [75, 12, "easy"]]]), [8, 12]);
-  assert.equal(r.weight, 80);
+test("two sessions at the weight → still repeat it, session 3 of 3", () => {
+  const r = recommend("bench_press", hist(...at(75, 12, 2)), [8, 12]);
+  assert.equal(r.kind, "same"); assert.equal(r.weight, 75); assert.equal(r.next, 3);
 });
-test("inside the range → same weight, one more rep", () => {
-  const r = recommend("incline_db_press", hist([day(-3), [[30, 10], [30, 10], [30, 9]]]), [8, 12]);
-  assert.equal(r.kind, "same"); assert.equal(r.weight, 30); assert.equal(r.reps, 11);
+test("three sessions at the weight with every set at the top → add the smallest step", () => {
+  const r = recommend("bench_press", hist(...at(75, 12, 3)), [8, 12]);
+  assert.equal(r.kind, "up"); assert.equal(r.weight, 77.5); assert.equal(r.reps, 8); assert.equal(r.n, 3); assert.equal(r.from, 75);
+});
+test("easy sets at the top after three sessions → bigger jump", () => {
+  const r = recommend("bench_press", hist(...at(75, 12, 3, -3, 4, "easy")), [8, 12]);
+  assert.equal(r.kind, "up"); assert.equal(r.weight, 80);
+});
+test("three sessions inside the range → same weight, one more rep", () => {
+  const r = recommend("incline_db_press", hist([day(-3), [[30, 10], [30, 10], [30, 9]]], [day(-7), [[30, 10], [30, 9], [30, 9]]], [day(-11), [[30, 9], [30, 9], [30, 8]]]), [8, 12]);
+  assert.equal(r.kind, "more"); assert.equal(r.weight, 30); assert.equal(r.reps, 11);
+});
+test("after going up the count starts again at the new weight", () => {
+  const r = recommend("bench_press", hist([day(-2), [[77.5, 9], [77.5, 8], [77.5, 8]]], ...at(75, 12, 3, -6)), [8, 12]);
+  assert.equal(r.kind, "same"); assert.equal(r.weight, 77.5); assert.equal(r.next, 2);
+  // A lighter day in between also restarts the count.
+  const r2 = recommend("bench_press", hist([day(-2), [[75, 12], [75, 12]]], [day(-5), [[70, 12], [70, 12]]], ...at(75, 12, 2, -9)), [8, 12]);
+  assert.equal(r2.kind, "same"); assert.equal(r2.next, 2);
+});
+test("repeat means what you did, even above the range", () => {
+  const r = recommend("bench_press", hist([day(-3), [[80, 12], [80, 12], [80, 11]]]), [6, 10]);
+  assert.equal(r.kind, "same"); assert.equal(r.weight, 80); assert.equal(r.reps, 12);
+});
+test("never more than one increase in a row: going up does not ask for more next time", () => {
+  // Hit the top three times, went up, and did the new weight well once → repeat it.
+  const sessions = [[day(-1), [[77.5, 12], [77.5, 12], [77.5, 12]]], ...at(75, 12, 3, -4)];
+  assert.equal(recommend("bench_press", hist(...sessions), [8, 12]).kind, "same");
 });
 test("below the range twice → lighter", () => {
   const r = recommend("bench_press", hist([day(-3), [[80, 6], [80, 5]]], [day(-7), [[80, 6], [80, 6]]]), [8, 12]);
   assert.equal(r.kind, "down"); assert.ok(r.weight < 80);
 });
-test("no progress three sessions running → plateau", () => {
-  const r = recommend("cable_fly", hist([day(-2), [[20, 12], [20, 12]]], [day(-5), [[20, 12], [20, 12]]], [day(-9), [[20, 12], [20, 12]]]), [12, 15]);
-  assert.equal(r.kind, "stall");
+test("below the range once → hold the weight and reach the range", () => {
+  const r = recommend("bench_press", hist([day(-3), [[80, 7], [80, 6]]], [day(-7), [[77.5, 10], [77.5, 9]]]), [8, 12]);
+  assert.equal(r.kind, "hold"); assert.equal(r.weight, 80); assert.equal(r.reps, 8);
 });
-test("bodyweight exercise progresses reps, not load", () => {
-  const r = recommend("push_up", hist([day(-2), [[0, 15], [0, 15]]]), [8, 15]);
-  assert.equal(r.kind, "reps"); assert.equal(weightStep("push_up", 0), 0);
+test("six sessions on one weight with no gain → plateau; three is only the hold", () => {
+  assert.equal(recommend("cable_fly", hist(...at(20, 12, 3, -2, 3)), [12, 15]).kind, "more");
+  const r = recommend("cable_fly", hist(...at(20, 12, 6, -2, 3)), [12, 15]);
+  assert.equal(r.kind, "stall"); assert.equal(r.n, 6);
+  // Reps still climbing on the same weight is progress, not a plateau.
+  const climbing = [13, 13, 13, 12, 12, 12].map((reps, i) => [day(-2 - i * 3), [[20, reps], [20, reps]]]);
+  assert.equal(recommend("cable_fly", hist(...climbing), [12, 15]).kind, "more");
+});
+test("bodyweight exercise progresses reps, not load, after three sessions at the same reps", () => {
+  assert.equal(recommend("push_up", hist([day(-2), [[0, 15], [0, 15]]]), [8, 15]).kind, "same");
+  const r = recommend("push_up", hist(...at(0, 15, 3, -2)), [8, 15]);
+  assert.equal(r.kind, "reps"); assert.equal(r.reps, 17); assert.equal(r.from, 15); assert.equal(weightStep("push_up", 0), 0);
+  // More reps than last time restarts the count at the new number.
+  assert.equal(recommend("push_up", hist([day(-1), [[0, 17], [0, 16]]], ...at(0, 15, 3, -3)), [8, 15]).kind, "same");
 });
 test("lift history groups sets by day, newest first", () => {
   const logs = [
@@ -731,6 +767,7 @@ test("weekly report: time, weight moved, sets per muscle, each exercise vs last 
   const data = {
     logs: [
       set("2026-10-27", "bench_press", "Chest", 80, 8), set("2026-10-27", "bench_press", "Chest", 80, 8),
+      set("2026-10-06", "incline_db_curl", "Biceps", 12, 11), set("2026-10-06", "incline_db_curl", "Biceps", 12, 11),
       set("2026-10-27", "incline_db_curl", "Biceps", 12, 12), set("2026-10-27", "incline_db_curl", "Biceps", 12, 12),
       set("2026-11-10", "bench_press", "Chest", 82.5, 8), set("2026-11-10", "bench_press", "Chest", 82.5, 8), set("2026-11-10", "bench_press", "Chest", 82.5, 7),
       set("2026-11-12", "incline_db_curl", "Biceps", 12, 15), set("2026-11-12", "incline_db_curl", "Biceps", 12, 15), set("2026-11-12", "incline_db_curl", "Biceps", 12, 15),
@@ -750,7 +787,7 @@ test("weekly report: time, weight moved, sets per muscle, each exercise vs last 
   const bench = r.training.exercises.find((x) => x.id === "bench_press");
   assert.deepEqual([bench.sets, bench.top, bench.prevTop, bench.change, bench.record], [3, 82.5, 80, 2.5, true]);
   const curl = r.training.exercises.find((x) => x.id === "incline_db_curl");
-  assert.equal(curl.change, 0); assert.equal(curl.next.kind, "up");               // top of 10–15 in every set → go up
+  assert.equal(curl.change, 0); assert.equal(curl.next.kind, "up");               // third session at 12 kg, top of 10–15 in every set → go up
   assert.equal(curl.repsChange, 3);                                                 // same 12 kg, 15 reps vs 12 last time
   assert.equal(bench.repsChange, null);
   assert.equal(r.training.exercises[0].muscle, "Chest");                            // ordered by muscle
@@ -1003,7 +1040,7 @@ test("every t(\"key\") used in the app exists in English and Arabic", () => {
   files.forEach((f) => { for (const m of readFileSync(f, "utf8").matchAll(/\bt\("([A-Za-z0-9_]+)"/g)) keys.add(m[1]); });
   // Keys built at runtime
   ["plStep1", "plStep2", "plStep3", "plNext1", "plNext2", "plNext3", "plFoot1", "plFoot2", "plFoot3",
-   ...["up", "same", "hold", "stall", "down", "fresh", "reps"].flatMap((k) => [`rec_${k}`, `recT_${k}`]),
+   ...["up", "same", "hold", "stall", "down", "fresh", "reps", "more"].flatMap((k) => [`rec_${k}`, `recT_${k}`]),
    ...["onTrack", "slower", "faster", "gainSlow", "gainFast", "muscleDown", "protein", "logFood", "rescan"].map((k) => `tip_${k}`),
    "painShoulder", "painBack", "painKnee", "painWrist", "pr_weight", "pr_e1rm", "pr_reps", "sumMore", "sumLess", "ph_front", "ph_side", "ph_back", "ciWhyDown", "ciWhyUp", "ciNeedFood", "ciNeedWeight", "ciEarly", "ciNoGoal", "easy", "ok", "hard", "waist", "chest", "hips", "arms", "thighs",
    "mWeight", "mFat", "mMuscle", "goalLose", "goalGain", "goalRecomp", "goalMaintain", "tagOk", "tagWarn", "tagBad", "tagDone",
