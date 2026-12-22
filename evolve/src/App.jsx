@@ -17,7 +17,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.20.1";
+export const VERSION = "1.20.2";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, days: [], profile: null, plan: null, planRow: null };
@@ -59,7 +59,10 @@ export default function App() {
     const u = store.json("evolve_user");
     return (u && store.json(`evolve_cache_${u.id}`)) || EMPTY;
   });
-  const [tab, setTab] = useState("home");
+  const [tab, setTabRaw] = useState("home");
+  // A page with something unsaved puts a function here; it gets to ask before you leave.
+  const leaveRef = useRef(null);
+  const setTab = useCallback((next) => { if (leaveRef.current) leaveRef.current(next); else setTabRaw(next); }, []);
   const [sheet, setSheet] = useState(null);          // { name, ...opts }
   const [toastMsg, setToastMsg] = useState("");
   // Today's workout and the plan being reviewed survive a reload or app switch.
@@ -118,7 +121,7 @@ export default function App() {
     setUser(null);
     setData(EMPTY);
     setSheet(null);
-    setTab("home");
+    setTabRaw("home");
     setMode("signin");
   }, []);
   useEffect(() => { auth.onFatal = signOutLocal; return () => { auth.onFatal = null; }; }, [signOutLocal]);
@@ -285,7 +288,7 @@ export default function App() {
 
   const ctx = {
     t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, saveProfile, setupMissing,
-    tab, setTab, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
+    tab, setTab, leaveRef, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };
 
@@ -340,7 +343,7 @@ export default function App() {
         <nav className="nav">
           <div className="nav-inner">
             {NAV.map((n, i) => n ? (
-              <button key={n[0]} className="nav-btn" aria-current={tab === n[0] ? "page" : undefined} onClick={() => { setTab(n[0]); window.scrollTo(0, 0); }}>
+              <button key={n[0]} className="nav-btn" aria-current={tab === n[0] ? "page" : undefined} onClick={() => { if (n[0] === tab) window.scrollTo(0, 0); else { setTab(n[0]); if (!leaveRef.current) window.scrollTo(0, 0); } }}>
                 <span className="nav-ico"><Icon name={n[1]} size={22} />{n[0] === "goal" && <NewReportDot />}</span>{n[2]}
               </button>
             ) : (

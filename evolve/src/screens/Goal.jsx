@@ -1,7 +1,7 @@
 // Goal: targets, is it realistic, give-me-the-date, daily calories/protein, coach, plan.
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../ctx.js";
-import { Icon, Seg, Field, Note, DateInput } from "../ui.jsx";
+import { Icon, Seg, Field, Note, DateInput, Sheet } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
 import { store } from "../lib/api.js";
 import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks } from "../lib/core.js";
@@ -15,7 +15,7 @@ const TAG = { ok: "tagOk", warn: "tagWarn", bad: "tagBad", done: "tagDone" };
 const num = (s) => { const n = coerceNumber(s); return n == null ? null : n; };
 
 export default function Goal() {
-  const { t, lang, data, derived, user, saveGoal, toast, setTab, openSheet, setKcalLock } = useApp();
+  const { t, lang, data, derived, user, saveGoal, toast, rtl, setTab, leaveRef, openSheet, setKcalLock } = useApp();
   const { body, targets, maint, tips } = derived;
   const today = derived.targetOn(localISO());   // today's target: your burn so far with your goal's deficit
   const goal = data.goal;
@@ -36,7 +36,8 @@ export default function Goal() {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [planChoice, setPlanChoice] = useState(() => store.get("evolve_plan_choice"));
-  const reset = () => { const k = kept(); setDraft(k?.draft || fromGoal()); setMode(k?.mode || "date"); };
+  const [restored, setRestored] = useState(() => !!kept());   // the app was closed before saving
+  const reset = () => { const k = kept(); setDraft(k?.draft || fromGoal()); setMode(k?.mode || "date"); setRestored(!!k); };
   useEffect(() => { reset(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [goalId]);
 
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
@@ -64,18 +65,26 @@ export default function Goal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsaved, draft, mode]);
   const undo = () => { store.del(draftKey); setErr(""); reset(); };
+
+  // Leaving with an unsaved goal asks first.
+  const [leaving, setLeaving] = useState(null);
+  const saveRef = useRef(null);
+  const toSave = () => saveRef.current?.scrollIntoView({ block: "center" });
+  useEffect(() => { leaveRef.current = unsaved ? setLeaving : null; return () => { leaveRef.current = null; }; }, [unsaved, leaveRef]);
+  const leave = () => { leaveRef.current = null; setTab(leaving); window.scrollTo(0, 0); };
   const from = useMemo(() => {
     if (!fresh) return "";
     const tr = goalTracks({ goal: { ...draftGoal, start_date: start, created_at: today0 }, weights: data.weights, scans: data.inbody });
     return [["mWeight", tr.weight, ` ${t("kg")}`], ["mFat", tr.bodyFat, "%"], ["mMuscleShort", tr.muscle, ` ${t("kg")}`]].filter(([, x]) => x.start != null).map(([k, x, u]) => `${t(k)} ${fmtNum(x.start, 1)}${u}`).join(" · ");
   }, [fresh, start, today0, draftGoal, data.weights, data.inbody, t]);
 
-  const save = async () => {
+  const fail = (msg) => { setErr(msg); setLeaving(null); setTimeout(toSave, 0); return false; };
+  const save = async () => {   // true once the new goal is in use
     setErr("");
-    if (!hasTarget) { setErr(t("goalNeedOne")); return; }
+    if (!hasTarget) return fail(t("goalNeedOne"));
     const date = mode === "auto" ? earliest : draft.d;
-    if (!date || date <= localISO()) { setErr(t("goalNeedDate")); return; }
-    if (start > localISO()) { setErr(t("goalStartLate")); return; }
+    if (!date || date <= localISO()) return fail(t("goalNeedDate"));
+    if (start > localISO()) return fail(t("goalStartLate"));
     setSaving(true);
     const dir = goalDirection({ ...draftGoal, target_date: date }, body);
     const tw = draftGoal.target_weight, tm = draftGoal.target_muscle_kg;
@@ -89,11 +98,12 @@ export default function Goal() {
       target_muscle: tm != null ? musclePercent(tm, "kg", tw || body.weight) : null,
     });
     setSaving(false);
-    if (error) { setErr(error); return; }
+    if (error) return fail(error);
     store.del(draftKey);
     setMode("date");
     toast(t("goalSaved", { date: fmtDate(start, lang) }));
     window.scrollTo(0, 0);   // the new goal's progress starts at the top
+    return true;
   };
 
   const verdictText = (k, v) => {
@@ -119,6 +129,16 @@ export default function Goal() {
   return (
     <>
       <div className="screen-head"><div className="sub">{t("goalSub")}</div><h1>{t("goalTitle")}</h1></div>
+      {restored && unsaved && (
+        <div className="card accent">
+          <div className="strong">{t("goalDraftTitle")}</div>
+          <div className="small sub">{[draftGoal.target_weight != null && `${t("mWeight")} ${fmtNum(draftGoal.target_weight, 1)} ${t("kg")}`, draftGoal.target_body_fat != null && `${t("mFat")} ${fmtNum(draftGoal.target_body_fat, 1)}%`, draftGoal.target_muscle_kg != null && `${t("mMuscleShort")} ${fmtNum(draftGoal.target_muscle_kg, 1)} ${t("kg")}`, (mode === "auto" ? earliest : draft.d) && fmtDate(mode === "auto" ? earliest : draft.d, lang)].filter(Boolean).join(" · ")}</div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn primary" style={{ flex: 1 }} onClick={save} disabled={saving}>{saving ? t("saving") : t("saveGoal")}</button>
+            <button className="btn soft" style={{ flex: 1 }} onClick={toSave}>{t("goalReview")}</button>
+          </div>
+        </div>
+      )}
       <GoalProgress />
       <NewReportCard />
       {goal && <div className="card-title" style={{ padding: "6px 2px 0" }}>{t("editGoal")}</div>}
@@ -138,6 +158,19 @@ export default function Goal() {
           </Field>
           <Field label={t("tStart")}><DateInput value={start} max={today0} onChange={set("s")} /></Field>
           {mode === "date" && <Field label={t("tDate")}><DateInput value={draft.d} min={today0} onChange={set("d")} /></Field>}
+        </div>
+        {/* Right under the boxes; while they are on screen and unsaved, it is too */}
+        <div ref={saveRef} className={`save-bar${unsaved ? " on" : ""}`}>
+          {err && <div className="err" role="alert">{err}</div>}
+          <button className={`btn ${goal && !unsaved ? "ghost" : "primary"} lg`} onClick={save} disabled={saving || (!!goal && !unsaved)}>
+            {saving ? t("saving") : goal && !unsaved ? <><Icon name="check" size={18} stroke={2.4} />{t("goalIsSaved")}</> : mode === "auto" && earliest ? `${t("saveGoal")} · ${fmtDate(earliest, lang)}` : t("saveGoal")}
+          </button>
+          {unsaved && goal && (
+            <div className="row between small">
+              <span className="sub">{t("goalUnsaved")}</span>
+              <button type="button" className="link" style={{ minHeight: 0, padding: 0, flex: "none" }} onClick={undo} disabled={saving}>{t("goalUndo")}</button>
+            </div>
+          )}
         </div>
         {fresh && (
           <div className="note plain" style={{ flexDirection: "column" }}>
@@ -197,19 +230,14 @@ export default function Goal() {
         </div>
       )}
 
-      {/* While something is unsaved this stays in view above the tab bar */}
-      <div className={`save-bar${unsaved ? " on" : ""}`}>
-        {unsaved && goal && (
-          <div className="row between small">
-            <span className="strong">{t("goalUnsaved")}</span>
-            <button type="button" className="link" style={{ minHeight: 0, padding: 0, flex: "none" }} onClick={undo} disabled={saving}>{t("goalUndo")}</button>
-          </div>
-        )}
-        {err && <div className="err" role="alert">{err}</div>}
-        <button className="btn primary lg" onClick={save} disabled={saving || (!!goal && !unsaved)}>
-          {saving ? t("saving") : goal && !unsaved ? t("goalIsSaved") : mode === "auto" && earliest ? `${t("saveGoal")} · ${fmtDate(earliest, lang)}` : t("saveGoal")}
-        </button>
-      </div>
+      {leaving && (
+        <Sheet title={t("goalLeaveTitle")} onClose={() => setLeaving(null)} closeLabel={t("close")} rtl={rtl}>
+          {goal && <div className="body sub">{t("goalLeaveText")}</div>}
+          <button className="btn primary lg" onClick={async () => { if (await save()) leave(); }} disabled={saving}>{saving ? t("saving") : t("saveGoal")}</button>
+          <button className="btn soft" onClick={() => { setLeaving(null); setTimeout(toSave, 0); }}>{t("goalKeepEditing")}</button>
+          <button className="btn ghost" onClick={() => { store.del(draftKey); leave(); }} disabled={saving}>{t("goalLeave")}</button>
+        </Sheet>
+      )}
 
       {/* Training plan */}
       {data.plan ? (

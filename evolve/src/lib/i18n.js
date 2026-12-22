@@ -268,7 +268,7 @@ export const STR = {
 
     // Goal
     goalSub: "Targets, timeline and daily plan", goalTitle: "Goal", modeDate: "I pick the date", modeAuto: "Give me the date", yourTargets: "Your targets",
-    tWeight: "Weight (kg)", tFat: "Body fat (%)", tMuscle: "Muscle Mass (kg)", tDate: "Target date", tStart: "Start date", nowV: "Now {v}", saveGoal: "Save goal", goalSaved: "Goal saved. Counting from {date}.", goalIsSaved: "Goal saved", goalUnsaved: "Not saved yet. Your old goal is still running.", goalUndo: "Undo changes", goalNotKept: "The new goal wasn't saved. Your old goal is still running; try again.",
+    tWeight: "Weight (kg)", tFat: "Body fat (%)", tMuscle: "Muscle Mass (kg)", tDate: "Target date", tStart: "Start date", nowV: "Now {v}", saveGoal: "Save goal", goalSaved: "Goal saved. Counting from {date}.", goalIsSaved: "Goal saved", goalUnsaved: "Not saved yet. The old goal is in use.", goalUndo: "Undo changes", goalDraftTitle: "You have a goal that isn't saved", goalReview: "Review", goalLeaveTitle: "Your goal isn't saved yet", goalLeaveText: "If it isn't saved, your old goal stays the one in use.", goalKeepEditing: "Keep editing", goalLeave: "Leave without saving", goalNotKept: "The new goal wasn't saved. Your old goal is still running; try again.",
     goalNeedOne: "Add at least one target.", goalNeedDate: "Pick a target date in the future.", goalStartLate: "The start date can't be after today.",
     startFresh: "Counting from {date}.", startFrom: "Starting point: {list}.", startOld: "Older readings stay saved in Body, but don't count toward this goal.",
     startKeep: "Keep {date}", startToday: "Start today",
@@ -617,7 +617,7 @@ export const STR = {
     fromScan: "من السكان", muscleShort: "عضل", fatShort: "دهون",
 
     goalSub: "الأهداف والمدة والخطة اليومية", goalTitle: "الهدف", modeDate: "أنا أحدد التاريخ", modeAuto: "احسب لي التاريخ", yourTargets: "أهدافك",
-    tWeight: "الوزن (كجم)", tFat: "نسبة الدهون (%)", tMuscle: "الكتلة العضلية (كجم)", tDate: "تاريخ الهدف", tStart: "تاريخ البداية", nowV: "الحين {v}", saveGoal: "احفظ الهدف", goalSaved: "انحفظ الهدف، والحساب يبدأ من {date}.", goalIsSaved: "الهدف محفوظ", goalUnsaved: "ما انحفظ للحين، والهدف القديم هو الشغال.", goalUndo: "تراجع", goalNotKept: "الهدف الجديد ما انحفظ، والقديم لسه هو الشغال. جرّب مرة ثانية.",
+    tWeight: "الوزن (كجم)", tFat: "نسبة الدهون (%)", tMuscle: "الكتلة العضلية (كجم)", tDate: "تاريخ الهدف", tStart: "تاريخ البداية", nowV: "الحين {v}", saveGoal: "احفظ الهدف", goalSaved: "انحفظ الهدف، والحساب يبدأ من {date}.", goalIsSaved: "الهدف محفوظ", goalUnsaved: "ما انحفظ للحين، والهدف القديم هو الشغال.", goalUndo: "تراجع", goalDraftTitle: "فيه هدف ما انحفظ", goalReview: "راجعه", goalLeaveTitle: "الهدف ما انحفظ للحين", goalLeaveText: "بدون حفظ يبقى الهدف القديم هو الشغال.", goalKeepEditing: "كمّل التعديل", goalLeave: "اطلع بدون حفظ", goalNotKept: "الهدف الجديد ما انحفظ، والقديم لسه هو الشغال. جرّب مرة ثانية.",
     goalNeedOne: "أضف هدف واحد على الأقل.", goalNeedDate: "اختر تاريخ هدف بالمستقبل.", goalStartLate: "تاريخ البداية ما يصير بعد اليوم.",
     startFresh: "الحساب يبدأ من {date}.", startFrom: "نقطة البداية: {list}.", startOld: "القراءات الأقدم تبقى محفوظة في صفحة الجسم، بس ما تدخل في هذا الهدف.",
     startKeep: "خلّها {date}", startToday: "ابدأ من اليوم",
