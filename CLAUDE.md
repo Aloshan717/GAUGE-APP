@@ -17,4 +17,11 @@ not when the edited screen looks right.
 4. Imitated servers must behave like the real one. Don't hand back the answer the check hopes for.
 5. Say in the reply which places were checked and what could not be checked.
 
+## Releasing
+
+The owner's standing instruction (in chat, for updates they ask for): once an update is
+finished and checked, release it to the live app without asking first. Go back to them
+before releasing only when the result differs from what they asked for, or when part of the
+request could not be done. A release is a push to `main`; confirm that the deploy succeeded.
+
 Tests: `node tests/run.mjs` in `evolve/`, `npm test` in `gauge-project/`.
