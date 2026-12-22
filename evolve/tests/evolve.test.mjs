@@ -18,7 +18,7 @@ import burnHandler, { toKcal, localDate } from "../api/burn.js";
 import { STR, makeT, burnLine } from "../src/lib/i18n.js";
 import { reportDoc, docText } from "../src/lib/reportdoc.js";
 import { pdfBytes } from "../src/lib/pdf.js";
-import { sculpt, partNames, partFor, sceneFor, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
+import { sculpt, partNames, partFor, sceneFor, fitWhole, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { MOVES, NEAR, nearKey, moveSrc } from "../src/lib/moves.js";
@@ -1175,6 +1175,19 @@ test("3D body: turns to the side and framing that show the day's muscles", () =>
   assert.deepEqual(look(["quads", "midChest"]), [false, 2]);
   assert.deepEqual(look([]), [false, 2]);
   assert.deepEqual(sceneFor({ primary: ["triceps"], secondary: ["tricepsLong", "midChest"] }).helpers, ["chestMid"]);
+});
+
+test("leg days: head and shoes stay in view and clear of the text, from every side", () => {
+  const { P } = sculpt();
+  for (const [W, H, top, foot] of [[356, 359, 11, 90], [406, 392, 11, 90], [286, 320, 11, 135], [812, 784, 22, 180]]) {
+    const { scale, offset } = fitWhole(W, H, top, foot);
+    let hi = Infinity, lo = -Infinity, side = 0;
+    for (let a = 0; a < 6.28; a += 0.26) for (let i = 0; i < P.length; i += 3) {
+      const x = P[i] * Math.cos(a) + P[i + 2] * Math.sin(a), z = P[i + 2] * Math.cos(a) - P[i] * Math.sin(a), k = scale * 410 / (410 - z);
+      const y = H / 2 - (offset - P[i + 1]) * k; hi = Math.min(hi, y); lo = Math.max(lo, y); side = Math.max(side, Math.abs(x * k));
+    }
+    assert.ok(hi >= top - 0.5 && hi < top + 8, `head ${hi}`); assert.ok(lo <= H - foot + 0.5 && lo > H - foot - 8, `shoes ${lo}`); assert.ok(side < W / 2, `hands ${side}`);
+  }
 });
 
 await Promise.all(pending);

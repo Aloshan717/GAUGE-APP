@@ -447,6 +447,8 @@ code.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 .figureCanvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
 .human .mmap { position: relative; margin-top: 14px; }
 .nightfall { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgb(var(--floor) / 0.33), transparent 11%, transparent 47%, rgb(var(--floor) / 0.44) 59%, rgb(var(--floor) / 0.91) 77%, rgb(var(--floor)) 96%); }
+/* Leg days: the body stands clear of the text, so only the text's part goes dark */
+.hero.whole .nightfall { background: linear-gradient(180deg, rgb(var(--floor) / 0.33), transparent 11%, transparent calc(100% - var(--words, 92px) - 8px), rgb(var(--floor) / 0.8) calc(100% - var(--words, 92px) + 30px), rgb(var(--floor)) 96%); }
 .gestures { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
 .gestures:active { cursor: grabbing; }
 .gestures:focus-visible { outline: 2px solid var(--beam); outline-offset: -4px; border-radius: 26px; }

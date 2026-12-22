@@ -153,13 +153,24 @@ const CORE = ["abs", "obliques", "lowerBack"];
 const REAR = ["triceps", "deltRear", "lats", "upperBack", "lowerBack", "hamstrings", "glutes"];
 
 // What to show for { primary, secondary } muscles: the parts that light up, the
-// side facing us, and the framing (0 upper body, 1 legs, 2 whole body).
+// side facing us, and the framing (0 upper body, 1 leg day: head to feet above the
+// text, 2 whole body).
 export function sceneFor({ primary = [], secondary = [] } = {}) {
   const main = parts(primary), helpers = parts(secondary).filter((p) => !main.includes(p));
   const legs = main.some((p) => LOWER.includes(p)), upper = main.some((p) => !LOWER.includes(p) && !CORE.includes(p));
   const rear = main.filter((p) => REAR.includes(p)).length;
   const pull = main.includes("lats") && !main.some((p) => p.startsWith("chest") || p === "quadriceps");
   return { main, helpers, back: rear > 0 && (rear === main.length || pull), zoom: !main.length || (legs && upper) ? 2 : legs ? 1 : 0 };
+}
+
+// Head to feet between `top` and `foot` (pixels kept free above and below): the
+// scale, and where the body sits. The model runs from y 0 to 379; what is nearer
+// looks bigger, and the head and the shoes reach this far forward at most.
+const TALL = 379, near = (reach) => 410 / (410 - reach), HEAD = near(16), SHOES = near(52);
+export function fitWhole(W, H, top, foot) {
+  const up = (H / 2 - top) / HEAD, down = (H / 2 - foot) / SHOES;
+  const scale = Math.min(Math.max(up + down, H * 0.3) / TALL, W / 236);
+  return { scale, offset: up / scale };
 }
 
 // The original leaves the forearms and the lower back unnamed. They are separate
@@ -189,6 +200,7 @@ export const LOOKS = {
 export const anatomy = (() => {
   let card, gl, prog, mesh, names, hot, at = {}, look, target = null, scene = null, sceneKey = "";
   let neutral = 0, adjust = 0, azimuth = 0, angle = 0;
+  let dots = 1, foot = 0;   // canvas pixels per screen pixel; how much of the bottom the text takes
 
   function link() {
     if (prog) gl.deleteProgram(prog);
@@ -234,6 +246,7 @@ export const anatomy = (() => {
   function resize() {
     if (!target) return;
     const r = target.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    dots = d;
     card.width = Math.max(1, Math.round(r.width * d)); card.height = Math.max(1, Math.round(r.height * d));
     gl.viewport(0, 0, card.width, card.height);
   }
@@ -251,17 +264,17 @@ export const anatomy = (() => {
     },
     unmount(el) { if (target === el) { target = null; card?.remove(); } },
     resize,
+    keepFree(px) { foot = px; },
     draw(t, ax = 0, still = false) {
       if (!target || gl.isContextLost()) return;
       const W = card.width, H = card.height, { zoom } = scene;
       angle = still ? azimuth : angle + (azimuth - angle) * 0.145;
-      const range = zoom === 0 ? 232 : zoom === 1 ? 392 : 534;
-      const scale = Math.min(H / range, W / (zoom ? 180 : 236));
-      const origin = zoom === 1 ? 219 : zoom === 2 ? 164 : 73;
+      let scale = Math.min(H / (zoom ? 534 : 232), W / (zoom ? 180 : 236)), offset = (zoom ? 164 : 73) + (H * 0.155) / scale;
+      if (zoom === 1) ({ scale, offset } = fitWhole(W, H, 11 * dots, (foot + 7) * dots));
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform1f(at.turn, angle - 0.28 + 0.31 * Math.sin(t * 0.72) + 0.12 * ax);
       gl.uniform2f(at.axis, (scale * 2) / W, (scale * 2) / H);
-      gl.uniform1f(at.sec, t); gl.uniform1f(at.offset, origin + (H * 0.155) / scale);
+      gl.uniform1f(at.sec, t); gl.uniform1f(at.offset, offset);
       gl.drawElements(gl.TRIANGLES, mesh.F.length, gl.UNSIGNED_SHORT, 0);
     },
     turn(radians, instant = false) {

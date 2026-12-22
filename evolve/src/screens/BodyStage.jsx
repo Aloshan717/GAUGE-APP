@@ -10,7 +10,7 @@ const clamp = (v) => Math.max(-1, Math.min(1, v));
 
 export default function BodyStage({ muscles, actions, children }) {
   const { t, bodyLook } = useApp();
-  const holder = useRef(null);
+  const holder = useRef(null), words = useRef(null);
   const live = useRef(null);   // the running loop: { tx: where the pointer leans it, time, redraw }
   const [flat, setFlat] = useState(false);   // this phone can't draw 3D
   const [paused, setPaused] = useState(() => {
@@ -36,12 +36,18 @@ export default function BodyStage({ muscles, actions, children }) {
     };
     // Nothing runs while paused, in the background or scrolled out of sight.
     const start = () => { cancelAnimationFrame(raf); last = performance.now(); if (!paused && seen && !document.hidden) raf = requestAnimationFrame(step); };
-    const size = new ResizeObserver(() => { anatomy.resize(); run.redraw(); });
-    size.observe(el);
+    // On leg days the whole body stands above the text, however many lines it has.
+    const fit = () => {
+      const free = el.getBoundingClientRect().bottom - words.current.getBoundingClientRect().top;
+      el.parentNode.style.setProperty("--words", `${Math.round(free)}px`);
+      anatomy.keepFree(free); anatomy.resize(); run.redraw();
+    };
+    const size = new ResizeObserver(fit);
+    size.observe(el); size.observe(words.current);
     const eye = new IntersectionObserver(([e]) => { seen = e.isIntersecting; start(); });
     eye.observe(el);
     document.addEventListener("visibilitychange", start);
-    run.redraw(); start();
+    fit(); start();
     return () => { cancelAnimationFrame(raf); size.disconnect(); eye.disconnect(); document.removeEventListener("visibilitychange", start); anatomy.unmount(el); };
   }, [scene, bodyLook, paused, flat]);
 
@@ -67,7 +73,7 @@ export default function BodyStage({ muscles, actions, children }) {
   const toggle = () => { store.set("evolve_body_still", paused ? "0" : "1"); setPaused(!paused); };
 
   return (
-    <section className={`hero look-${flat ? "app" : bodyLook}`}>
+    <section className={`hero look-${flat ? "app" : bodyLook}${!flat && scene.zoom === 1 ? " whole" : ""}`}>
       <div className="stage">
         <div className="human" ref={holder}>{flat && <MuscleMap muscles={muscles} height={230} />}</div>
         <div className="nightfall" />
@@ -76,7 +82,7 @@ export default function BodyStage({ muscles, actions, children }) {
           <button type="button" className="stage-btn round" aria-label={t(paused ? "motionPlay" : "motionPause")} title={t(paused ? "motionPlay" : "motionPause")} onClick={toggle}><Icon name={paused ? "play" : "pause"} size={16} /></button>
           <button type="button" className="stage-btn" onClick={flip}><Icon name="rotate" size={17} />{t("rotate")}</button>
         </>}
-        <div className="hero-text">{children}</div>
+        <div className="hero-text" ref={words}>{children}</div>
       </div>
       <div className="hero-actions">{actions}</div>
     </section>
