@@ -46,6 +46,8 @@ function Toast({ value, onDone }) {
 export default function App() {
   const [lang, setLang] = useState(initialLang);
   const [theme, setTheme] = useState(initialTheme);
+  // The 3D body on Home: "original" (neon lime) or "app" (lit in the app's green). Per phone.
+  const [bodyLook, setBodyLook] = useState(() => (store.get("evolve_body_look") === "app" ? "app" : "original"));
   const [hashAuth] = useState(() => readAuthHash());
   const [mode, setMode] = useState(() => {
     if (hashAuth?.error) return "expired";
@@ -227,6 +229,8 @@ export default function App() {
   const changeLang = (l) => { setLang(l); store.set("evolve_lang_local", "1"); if (mode === "app") saveProfile({ lang: l }); };
   const changeTheme = (th) => { setTheme(th); store.set("evolve_theme_local", "1"); if (mode === "app") saveProfile({ theme: th }); };
 
+  const changeBodyLook = (v) => { setBodyLook(v); store.set("evolve_body_look", v); };
+
   // Everything Home and Goal show, computed once.
   const derived = useMemo(() => {
     const now = Date.now();
@@ -260,7 +264,7 @@ export default function App() {
 
   const ctx = {
     t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveProfile, setupMissing,
-    tab, setTab, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, signOutLocal, version: VERSION,
+    tab, setTab, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };
 

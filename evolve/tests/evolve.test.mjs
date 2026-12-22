@@ -17,6 +17,8 @@ import burnHandler, { toKcal, localDate } from "../api/burn.js";
 import { STR, makeT, burnLine } from "../src/lib/i18n.js";
 import { reportDoc, docText } from "../src/lib/reportdoc.js";
 import { pdfBytes } from "../src/lib/pdf.js";
+import { sculpt, partNames, partFor, sceneFor, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -1055,6 +1057,33 @@ test("English and Arabic have the same keys and placeholders", () => {
   const ph = (s) => (typeof s === "string" ? [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",") : "");
   const bad = en.filter((k) => ph(STR.en[k]) !== ph(STR.ar[k]));
   assert.deepEqual(bad, []);
+});
+
+// ── The 3D body on Home ──
+test("3D body: shape and shaders are the prototype's, untouched", () => {
+  const print = createHash("sha256").update(sculpt.toString() + VERTEX + FRAGMENT).digest("hex").slice(0, 16);
+  assert.equal(print, "173c0673fa76ec9d");
+  assert.equal(LOOKS.original.frag, FRAGMENT);
+  assert.equal(LOOKS.original.helper, 0);
+  assert.equal(["vec3(.07,.80,.38)", "vec3(.30,1.,.60)", "vec3(.05,.19,.10)"].filter((c) => LOOKS.app.frag.includes(c)).length, 3);
+});
+test("3D body: every muscle we train has a part that lights up", () => {
+  const m = sculpt(), names = partNames(m.M);
+  assert.ok(m.P.length / 3 <= 65536);   // the drawing uses 16-bit indexes
+  assert.equal(m.P.length / 3, names.length);
+  m.M.forEach((k, i) => { if (k) assert.equal(names[i], k); });   // naming two more parts renames none of the original's
+  const none = Object.keys(MUSCLE_LABELS).filter((k) => !names.includes(partFor(k)));
+  assert.deepEqual(none, ["adductors"]);   // the model has no inner-thigh piece
+});
+test("3D body: turns to the side and framing that show the day's muscles", () => {
+  const look = (primary, secondary) => { const s = sceneFor({ primary, secondary }); return [s.back, s.zoom]; };
+  assert.deepEqual(look(["upperChest", "midChest", "triceps"]), [false, 0]);
+  assert.deepEqual(look(["lats", "midBack", "biceps"]), [true, 0]);
+  assert.deepEqual(look(["quads", "hamstrings", "glutes"]), [false, 1]);
+  assert.deepEqual(look(["hamstrings", "glutes"]), [true, 1]);
+  assert.deepEqual(look(["quads", "midChest"]), [false, 2]);
+  assert.deepEqual(look([]), [false, 2]);
+  assert.deepEqual(sceneFor({ primary: ["triceps"], secondary: ["tricepsLong", "midChest"] }).helpers, ["chestMid"]);
 });
 
 await Promise.all(pending);

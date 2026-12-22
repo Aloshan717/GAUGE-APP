@@ -14,8 +14,6 @@
   --cal: #ff9f43; --pro: #5ac8fa;
   --scrim: rgba(0, 0, 0, 0.66); --glow: 0 10px 26px rgb(var(--acc-rgb) / 0.26); --body: #3f4048;
   --sign-bg: radial-gradient(120% 55% at 50% -5%, rgb(var(--acc-rgb) / 0.14), transparent 60%), var(--bg);
-  --hero: radial-gradient(70% 60% at 50% 38%, rgb(var(--acc-rgb) / 0.13), transparent 70%), linear-gradient(180deg, var(--surface), var(--bg));
-  --fig-hi: #b9bfcc; --fig-lo: #5b6170; --fig-edge: #0f1110; --fig-seam: #25282d; --fig-spec: #ffffff; --fig-hair: #3a3e46; --fig-on-hi: var(--acc-hi); --fig-on: var(--accent); --fig-on-lo: var(--acc-lo);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -30,8 +28,6 @@
   --cal: #d9700f; --pro: #18719f;
   --scrim: rgba(16, 18, 9, 0.45); --glow: 0 10px 22px rgb(var(--acc-rgb) / 0.35); --body: #d2dbd5;
   --sign-bg: radial-gradient(120% 55% at 50% -5%, rgb(var(--acc-rgb) / 0.2), transparent 60%), var(--bg);
-  --hero: radial-gradient(70% 60% at 50% 38%, rgb(var(--acc-rgb) / 0.22), transparent 70%), linear-gradient(180deg, var(--surface), var(--bg));
-  --fig-hi: #d3d7df; --fig-lo: #8b919f; --fig-edge: #f4f7f5; --fig-seam: #6c7380; --fig-spec: #ffffff; --fig-hair: #5d6470; --fig-on-hi: #8ef0b6; --fig-on: #22c96b; --fig-on-lo: #0b8a43;
   color-scheme: light;
 }
 
@@ -430,26 +426,38 @@ code.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 
 
 /* ── Home: today's workout on the body ─────────────────── */
-.hero { position: relative; border-radius: 26px; border: 1px solid var(--line); background: var(--hero); padding: 12px 16px 16px; display: flex; flex-direction: column; overflow: hidden; }
-.hero-top { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; }
-.hero-side { font-size: 11.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.04em; }
-.hero-rot { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line2); background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--text); font-size: 12.5px; font-weight: 800; }
-.hero-fig { display: flex; justify-content: center; height: 262px; will-change: transform; margin-top: -6px; animation: float 5s ease-in-out infinite; }
-.hero-fig.spin svg { animation: turn 0.46s ease-in-out; }
-.hero-fig svg { overflow: visible; }
-.hero-fig svg.cut { -webkit-mask-image: linear-gradient(#000 74%, transparent 98%); mask-image: linear-gradient(#000 74%, transparent 98%); }
-.hero-fig svg.cut-top { -webkit-mask-image: linear-gradient(transparent 2%, #000 20%); mask-image: linear-gradient(transparent 2%, #000 20%); }
-@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
-@keyframes turn { 0% { transform: perspective(700px) rotateY(0); } 48% { transform: perspective(700px) rotateY(90deg); } 52% { transform: perspective(700px) rotateY(-90deg); } 100% { transform: perspective(700px) rotateY(0); } }
-.hero-text { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
-.hero-date { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--sub); }
-.hero-date i { width: 18px; height: 3px; border-radius: 2px; background: var(--accent); }
+/* The 3D body's card. "original" keeps the prototype's own dark stage, in both themes. */
+.hero { border-radius: 26px; border: 1px solid var(--line); background: rgb(var(--floor)); padding-bottom: 16px; overflow: hidden; --on: #fff; --on2: #ffffffd9; --beam: #cafd50; --floor: 11 10 16; --shade: 0 1px 12px #000b; --btn: #0d0d15a6; --btn-line: #ffffff38; }
+.hero.look-original { --accent: #2fe57d; --accent-fill: #2fe57d; --ink: #03130a; --surface: #14131b; --surface2: #1c1b25; --line2: #ffffff2b; --text: #fff; --glow: 0 10px 26px #2fe57d42; }
+.stage { position: relative; isolation: isolate; overflow: hidden; height: clamp(320px, 92vw, 392px); }
+.human { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 35%, #37374f 0%, #1e1f2d 32%, #0b0a10 72%); display: grid; justify-items: center; align-items: start; }
+.human::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, transparent 0 34px, #fff1 34px 35px), repeating-linear-gradient(90deg, transparent 0 34px, #fff1 34px 35px); opacity: 0.28;
+  -webkit-mask-image: linear-gradient(transparent, black 24%, black 58%, transparent 78%); mask-image: linear-gradient(transparent, black 24%, black 58%, transparent 78%); }
+.figureCanvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.human .mmap { position: relative; margin-top: 14px; }
+.nightfall { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgb(var(--floor) / 0.33), transparent 11%, transparent 47%, rgb(var(--floor) / 0.44) 59%, rgb(var(--floor) / 0.91) 77%, rgb(var(--floor)) 96%); }
+.gestures { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: grab; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.gestures:active { cursor: grabbing; }
+.gestures:focus-visible { outline: 2px solid var(--beam); outline-offset: -4px; border-radius: 26px; }
+.stage-btn { position: absolute; z-index: 5; top: 12px; right: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--btn-line); background: var(--btn); color: var(--on); font-size: 13px; font-weight: 700; }
+.stage-btn svg { color: var(--beam); }
+.stage-btn.round { right: auto; left: 12px; width: 40px; padding: 0; }
+.stage-btn.round svg { color: var(--on); }
+/* "app": same body, lit in the app's green, on a stage that follows light and dark. */
+.hero.look-app { --beam: var(--accent); --floor: 26 29 27; }
+.hero.look-app .human { background: radial-gradient(ellipse at 50% 35%, #2c4a3c 0%, #1c2a23 34%, #141816 72%); }
+:root[data-theme="light"] .hero.look-app { --on: var(--text); --on2: var(--sub); --floor: 255 255 255; --shade: 0 0 10px #fff, 0 0 4px #fff; --btn: #ffffffcc; --btn-line: var(--line2); }
+:root[data-theme="light"] .hero.look-app .human { background: radial-gradient(ellipse at 50% 35%, #ffffff 0%, #e3efe7 38%, #cfe0d5 78%); }
+:root[data-theme="light"] .hero.look-app .human::before { filter: invert(1); }
+.hero-text { position: absolute; inset-inline: 16px; bottom: 6px; z-index: 4; pointer-events: none; display: flex; flex-direction: column; gap: 5px; color: var(--on); text-shadow: var(--shade); }
+.hero-date { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--on2); }
+.hero-date i { width: 20px; height: 3px; transform: skewX(-28deg); background: var(--beam); box-shadow: 0 0 10px var(--beam); }
 .hero-title { font-size: 30px; font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; }
-.hero-line { font-size: 13px; color: var(--sub); line-height: 1.45; }
-.hero-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; font-weight: 700; color: var(--sub); }
+.hero-line { font-size: 13px; color: var(--on2); line-height: 1.45; }
+.hero-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13.5px; font-weight: 700; color: var(--on2); }
 .hero-meta span { display: inline-flex; align-items: center; gap: 5px; }
-.hero-meta svg { color: var(--muted); }
-.hero-actions { display: flex; gap: 10px; margin-top: 8px; }
+.hero-meta svg { color: inherit; opacity: 0.9; }
+.hero-actions { display: flex; gap: 10px; padding: 12px 16px 0; }
 .hero-go { flex: 1; min-height: 56px; border-radius: 18px; font-size: 16.5px; }
 .hero-alt { width: 56px; height: 56px; border-radius: 18px; color: var(--text); }
 
@@ -483,7 +491,7 @@ code.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 .kr-l { font-size: 11px; font-weight: 700; color: var(--muted); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes breathe { 0%, 100% { opacity: 0.28; } 50% { opacity: 0.55; } }
-@media (prefers-reduced-motion: reduce) { .kring > span, .hero-fig, .hero-fig.spin svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kring > span { animation: none; } }
 
 /* ── Goal: progress («دفتر») ───────────────────────────── */
 .gp { display: flex; flex-direction: column; gap: 10px; }

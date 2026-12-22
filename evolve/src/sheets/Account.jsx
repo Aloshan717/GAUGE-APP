@@ -18,7 +18,7 @@ function Row({ title, sub, action, onClick, color = "var(--accent-text)" }) {
 }
 
 export function Account() {
-  const { t, lang, theme, user, data, changeLang, changeTheme, openSheet, signOutLocal, version } = useApp();
+  const { t, lang, theme, user, data, changeLang, changeTheme, bodyLook, changeBodyLook, openSheet, signOutLocal, version } = useApp();
   const [admin, setAdmin] = useState(null);
   useEffect(() => { sb.fn("/api/invite").then((r) => setAdmin(r.ok ? r.body : null)); }, []);
   const p = data.profile || {};
@@ -35,6 +35,10 @@ export function Account() {
       </div>
       <div className="col"><span className="label">{t("appearance")}</span>
         <Seg options={[["dark", t("dark")], ["light", t("light")]]} value={theme} onChange={changeTheme} label={t("appearance")} />
+      </div>
+      <div className="col"><span className="label">{t("bodyLook")}</span>
+        <Seg options={[["original", t("bodyLookOriginal")], ["app", t("bodyLookApp")]]} value={bodyLook} onChange={changeBodyLook} label={t("bodyLook")} />
+        <span className="small muted">{t(bodyLook === "app" ? "bodyLookAppSub" : "bodyLookOriginalSub")}</span>
       </div>
       <div className="col"><span className="label">{t("language")}</span>
         <Seg options={[["en", "English"], ["ar", "العربية"]]} value={lang} onChange={changeLang} label={t("language")} />
