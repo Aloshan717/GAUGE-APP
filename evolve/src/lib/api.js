@@ -109,7 +109,7 @@ export const sb = {
   async request(path, { method = "GET", body, prefer } = {}) {
     const run = async (tok) => {
       const r = await fetch(`${SUPABASE_URL}${path}`, {
-        method, headers: this.headers(tok, prefer ? { Prefer: prefer } : {}),
+        method, cache: "no-store", headers: this.headers(tok, prefer ? { Prefer: prefer } : {}),
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
       const text = await r.text();
@@ -140,15 +140,24 @@ export const sb = {
     return { ...(res.body && typeof res.body === "object" ? res.body : {}), network: !!res.network, status: res.status, message: res.body?.message || res.body?.msg || `server returned ${res.status}` };
   },
 
-  // { data, error }. `optional`: newer columns; if the database lacks them the row is saved without.
-  async insert(table, data, { optional = [], quiet = false } = {}) {
-    let res = await this.request(`/rest/v1/${table}`, { method: "POST", body: data });
-    const missing = optional.filter((k) => k in data);
-    if (!res.ok && missing.length && /PGRST204|column/i.test(`${res.body?.code || ""} ${res.body?.message || ""}`)) {
-      const slim = { ...data };
-      missing.forEach((k) => delete slim[k]);
-      res = await this.request(`/rest/v1/${table}`, { method: "POST", body: slim });
+  // Send a row. `optional`: newer columns — if the database refuses one, the row is
+  // saved without that one (without all of them only when it doesn't say which).
+  async send(path, method, data, optional) {
+    let body = { ...data }, res = await this.request(path, { method, body });
+    for (;;) {
+      const msg = `${res.body?.code || ""} ${res.body?.message || ""}`;
+      const left = optional.filter((k) => k in body);
+      if (res.ok || !left.length || !/PGRST204|column/i.test(msg)) return res;
+      const named = left.filter((k) => new RegExp(`\\b${k}\\b`).test(msg));
+      body = { ...body };
+      (named.length ? named : left).forEach((k) => delete body[k]);
+      res = await this.request(path, { method, body });
     }
+  },
+
+  // { data, error }. `optional`: see send.
+  async insert(table, data, { optional = [], quiet = false } = {}) {
+    const res = await this.send(`/rest/v1/${table}`, "POST", data, optional);
     if (res.ok) return { data: Array.isArray(res.body) ? res.body[0] : res.body, error: null };
     const error = isMissingTable(res.body) ? "setup" : errText(res, currentLang);
     if (!quiet && error !== "setup") notify(error);
@@ -167,14 +176,7 @@ export const sb = {
   // Change one row by id: { data, error }. data is null when nothing was changed
   // (no such row, or the database doesn't allow edits on this table).
   async update(table, id, data, { optional = [], quiet = false } = {}) {
-    const path = `/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`;
-    let res = await this.request(path, { method: "PATCH", body: data });
-    const missing = optional.filter((k) => k in data);
-    if (!res.ok && missing.length && /PGRST204|column/i.test(`${res.body?.code || ""} ${res.body?.message || ""}`)) {
-      const slim = { ...data };
-      missing.forEach((k) => delete slim[k]);
-      res = await this.request(path, { method: "PATCH", body: slim });
-    }
+    const res = await this.send(`/rest/v1/${table}?id=eq.${encodeURIComponent(id)}`, "PATCH", data, optional);
     if (res.ok) return { data: Array.isArray(res.body) ? res.body[0] || null : res.body, error: null };
     const error = errText(res, currentLang);
     if (!quiet) notify(error);

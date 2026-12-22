@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon, Seg, Field, Note, DateInput } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
-import { sb, store } from "../lib/api.js";
+import { store } from "../lib/api.js";
 import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks } from "../lib/core.js";
 import { feasibility, consistency, goalDirection, localISO } from "../lib/body.js";
 import { weeklySets } from "../lib/plan.js";
@@ -15,7 +15,7 @@ const TAG = { ok: "tagOk", warn: "tagWarn", bad: "tagBad", done: "tagDone" };
 const num = (s) => { const n = coerceNumber(s); return n == null ? null : n; };
 
 export default function Goal() {
-  const { t, lang, data, derived, user, refresh, toast, setTab, openSheet, setKcalLock } = useApp();
+  const { t, lang, data, derived, user, saveGoal, toast, setTab, openSheet, setKcalLock } = useApp();
   const { body, targets, maint, tips } = derived;
   const today = derived.targetOn(localISO());   // today's target: your burn so far with your goal's deficit
   const goal = data.goal;
@@ -28,12 +28,16 @@ export default function Goal() {
     d: goal?.target_date || "",
     s: "",   // start date, once you pick one yourself
   });
-  const [draft, setDraft] = useState(fromGoal);
-  const [mode, setMode] = useState("date");
+  // Numbers you typed but haven't saved wait here, so leaving the page doesn't lose them.
+  const draftKey = `evolve_goaldraft_${user?.id}`, goalId = goal?.id ?? null;
+  const kept = () => { const k = store.json(draftKey); return k?.draft && k.goalId === goalId ? k : null; };
+  const [draft, setDraft] = useState(() => kept()?.draft || fromGoal());
+  const [mode, setMode] = useState(() => kept()?.mode || "date");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
   const [planChoice, setPlanChoice] = useState(() => store.get("evolve_plan_choice"));
-  useEffect(() => { setDraft(fromGoal()); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [goal?.id]);
+  const reset = () => { const k = kept(); setDraft(k?.draft || fromGoal()); setMode(k?.mode || "date"); };
+  useEffect(() => { reset(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [goalId]);
 
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
   const draftGoal = useMemo(() => ({
@@ -53,6 +57,13 @@ export default function Goal() {
   const changed = !goal || ["w", "f", "m"].some((k) => num(draft[k]) !== num(was[k])) || (mode === "auto" ? earliest : draft.d) !== was.d;
   const start = draft.s || (changed ? today0 : oldStart || today0);
   const fresh = start !== (oldStart || today0);
+  const unsaved = goal ? changed || fresh : hasTarget;
+  useEffect(() => {
+    if (unsaved) store.setJson(draftKey, { goalId, draft, mode });
+    else if (kept()) store.del(draftKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsaved, draft, mode]);
+  const undo = () => { store.del(draftKey); setErr(""); reset(); };
   const from = useMemo(() => {
     if (!fresh) return "";
     const tr = goalTracks({ goal: { ...draftGoal, start_date: start, created_at: today0 }, weights: data.weights, scans: data.inbody });
@@ -68,8 +79,7 @@ export default function Goal() {
     setSaving(true);
     const dir = goalDirection({ ...draftGoal, target_date: date }, body);
     const tw = draftGoal.target_weight, tm = draftGoal.target_muscle_kg;
-    const { error } = await sb.insert("goals", {
-      user_id: user.id,
+    const { error } = await saveGoal({
       goal_type: dir === "lose" ? "cut" : dir === "gain" ? "build" : "recomp",
       start_date: start,
       target_date: date,
@@ -77,12 +87,13 @@ export default function Goal() {
       target_body_fat: draftGoal.target_body_fat,
       target_muscle_kg: tm,
       target_muscle: tm != null ? musclePercent(tm, "kg", tw || body.weight) : null,
-    }, { optional: ["target_muscle_kg", "start_date", "goal_type"] });
+    });
     setSaving(false);
-    if (error) return;
+    if (error) { setErr(error); return; }
+    store.del(draftKey);
     setMode("date");
-    await refresh();
-    toast(t("goalSaved"));
+    toast(t("goalSaved", { date: fmtDate(start, lang) }));
+    window.scrollTo(0, 0);   // the new goal's progress starts at the top
   };
 
   const verdictText = (k, v) => {
@@ -186,8 +197,19 @@ export default function Goal() {
         </div>
       )}
 
-      {err && <div className="err" role="alert">{err}</div>}
-      <button className="btn primary lg" onClick={save} disabled={saving}>{saving ? t("saving") : mode === "auto" && earliest ? `${t("saveGoal")} · ${fmtDate(earliest, lang)}` : t("saveGoal")}</button>
+      {/* While something is unsaved this stays in view above the tab bar */}
+      <div className={`save-bar${unsaved ? " on" : ""}`}>
+        {unsaved && goal && (
+          <div className="row between small">
+            <span className="strong">{t("goalUnsaved")}</span>
+            <button type="button" className="link" style={{ minHeight: 0, padding: 0, flex: "none" }} onClick={undo} disabled={saving}>{t("goalUndo")}</button>
+          </div>
+        )}
+        {err && <div className="err" role="alert">{err}</div>}
+        <button className="btn primary lg" onClick={save} disabled={saving || (!!goal && !unsaved)}>
+          {saving ? t("saving") : goal && !unsaved ? t("goalIsSaved") : mode === "auto" && earliest ? `${t("saveGoal")} · ${fmtDate(earliest, lang)}` : t("saveGoal")}
+        </button>
+      </div>
 
       {/* Training plan */}
       {data.plan ? (

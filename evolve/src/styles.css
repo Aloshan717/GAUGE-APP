@@ -343,6 +343,10 @@ code.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 
 /* Set waiting to be sent (no connection) */
 .check.on.pending { background: var(--accent-soft); color: var(--accent-text); border: 1.5px dashed var(--accent); }
+/* Goal: the save button; it stays in view above the menu while something is unsaved */
+.save-bar { display: flex; flex-direction: column; gap: 10px; }
+.save-bar.on { position: sticky; z-index: 14; bottom: calc(86px + env(safe-area-inset-bottom)); padding: 12px; border-radius: 20px; background: var(--surface2); border: 1px solid var(--accent); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
+.has-rest .save-bar.on { bottom: calc(150px + env(safe-area-inset-bottom)); }
 /* Rest timer, just above the menu */
 .rest-bar { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(86px + env(safe-area-inset-bottom)); width: min(528px, calc(100% - 24px)); border-radius: 16px; overflow: hidden; background: var(--surface2); border: 1px solid var(--line2); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }
 .rest-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft); transition: width 0.25s linear; }

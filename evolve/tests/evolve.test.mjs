@@ -1,4 +1,5 @@
 // Evolve logic tests: library, swaps, sessions, advice, plan, energy, goal checks.
+import { sb } from "../src/lib/api.js";
 import assert from "node:assert/strict";
 import { EXERCISES, BY_ID, GROUPS, MUSCLES, MUSCLE_NAMES, usable, swapOptions, matchExercise, logExerciseId, logMuscle } from "../src/lib/exercises.js";
 import { buildSession, recommend, muscleLoad, carrySets, liftHistory, weightStep, exercisesFor, adjustSession, recommendedCounts, makeCustomSlot, customMatch, makeSlot, setAllSets, suggestedSets,
@@ -362,6 +363,21 @@ test("watch burn is filed under the phone's own date, not UTC", () => {
   assert.equal(localDate("Asia/Riyadh", at), "2026-11-10");
   assert.equal(localDate("", at), "2026-11-09");
   assert.equal(localDate("Not/AZone", at), "2026-11-09");
+});
+test("saving a row: only the column the database refuses is left out", async () => {
+  const { request } = sb, sent = [];
+  sb.request = async (_, { body }) => {
+    sent.push(body);
+    if ("created_at" in body) return { ok: false, status: 400, body: { code: "428C9", message: 'cannot insert a non-DEFAULT value into column "created_at"' } };
+    if ("target_muscle_kg" in body) return { ok: false, status: 400, body: { code: "PGRST204", message: "Could not find the 'target_muscle_kg' column of 'goals' in the schema cache" } };
+    return { ok: true, status: 201, body: [{ id: 7, ...body }] };
+  };
+  try {
+    const r = await sb.insert("goals", { created_at: "x", start_date: "2026-11-25", target_muscle: 77, target_muscle_kg: 64 }, { optional: ["created_at", "target_muscle_kg", "start_date"], quiet: true });
+    assert.equal(sent.length, 3); assert.deepEqual(r.data, { id: 7, start_date: "2026-11-25", target_muscle: 77 });
+    sb.request = async () => ({ ok: false, status: 403, body: { code: "42501", message: "new row violates row-level security policy" } });
+    assert.ok((await sb.insert("goals", { start_date: "x" }, { optional: ["start_date"], quiet: true })).error);
+  } finally { sb.request = request; }
 });
 test("a send with no active energy (iPhone locked) changes nothing", async () => {
   const real = globalThis.fetch;

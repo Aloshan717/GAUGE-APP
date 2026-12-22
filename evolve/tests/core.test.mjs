@@ -7,7 +7,7 @@ import {
   tokenExpiry, tokenNeedsRefresh, isJwtError, isFatalRefreshFailure,
   EMPTY_DATA, mergeLoadedData, parseCachedData,
   SESSION_MUSCLES, WORKOUT_MUSCLES, workoutMuscleTabs,
-  proteinRange, directionFor, goalStartDate, baselineAt, startReading, composition,
+  proteinRange, directionFor, goalStartDate, baselineAt, startReading, newestGoal, composition,
   weightTrend, coachAnalysis, averageDayBurn, RATE_BANDS, SOURCES,
   parseScanReading, musclePercent, scanHttpError, fitWithin,
   ewmaTrend, filterRange, weightDirection, weekStrip,
@@ -680,6 +680,17 @@ test("goalTracks: a new goal leaves out everything from before its start", () =>
   // An earlier start date brings its own readings back.
   const back = goalTracks({ goal: { ...goal, start_date: "2026-11-20" }, weights, scans, now });
   assert.equal(back.bodyFat.start, 20.1); assert.equal(back.bodyFat.points.length, 2);
+});
+test("newestGoal: the goal saved last is the one in use, whatever order the rows come in", () => {
+  const old = { id: 1, start_date: "2026-10-29", created_at: "2026-10-29T08:00:00.5+00:00" };
+  const now = { id: 2, start_date: "2026-11-25", created_at: "2026-11-25T18:06:00+00:00" };
+  assert.equal(newestGoal([old, now]).id, 2); assert.equal(newestGoal([now, old]).id, 2);
+  // A new goal that starts in the past is still the newest one.
+  assert.equal(newestGoal([old, { ...now, start_date: "2026-10-01" }]).id, 2);
+  // Rows without a save time go by their start date.
+  const bare = ({ created_at, ...g }) => ({ ...g, created_at: null });
+  assert.equal(newestGoal([bare(old), bare(now)]).id, 2); assert.equal(newestGoal([bare(old), now]).id, 2); assert.equal(newestGoal([old, bare(now)]).id, 2);
+  assert.equal(newestGoal([]), null); assert.equal(newestGoal(null), null);
 });
 test("startReading: a stale reading never stands in for the start", () => {
   const goal = { start_date: "2026-12-22", created_at: "2026-12-22T08:00:00Z" };

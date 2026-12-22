@@ -4,7 +4,7 @@ import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
 import { makeT } from "./lib/i18n.js";
-import { goalTracks } from "./lib/core.js";
+import { goalTracks, newestGoal } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { Icon, Logo } from "./ui.jsx";
@@ -17,7 +17,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.20.0";
+export const VERSION = "1.20.1";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, days: [], profile: null, plan: null, planRow: null };
@@ -141,9 +141,13 @@ export default function App() {
     return user;
   }, [user]);
 
+  // Loads can overlap. One that began before the last one shown is dropped, so an
+  // old answer never replaces newer data. Returns the goal it found.
+  const loadRef = useRef({ n: 0, shown: 0 });
   const refresh = useCallback(async (uidArg) => {
     const uid = uidArg || ownerRef.current;
-    if (!uid) return;
+    if (!uid) return undefined;
+    const n = ++loadRef.current.n;
     const f = `user_id=eq.${uid}`;
     const [weights, inbody, measurements, logs, goals, sessions, days, profiles, plans] = await Promise.all([
       sb.select("weight_entries", f),
@@ -156,7 +160,10 @@ export default function App() {
       sb.select("ev_profiles", f, null),
       sb.select("ev_plans", `${f}&limit=1`, "created_at.desc"),
     ]);
-    if (ownerRef.current !== uid) return;
+    if (ownerRef.current !== uid) return undefined;
+    const goal = Array.isArray(goals) ? newestGoal(goals) : undefined;
+    if (n < loadRef.current.shown) return goal;
+    loadRef.current.shown = n;
     const rows = (r, prev) => (Array.isArray(r) ? r : prev);
     const evMissing = [days, profiles, plans].some((r) => !Array.isArray(r) && isMissingTable(r));
     setSetupMissing(evMissing);
@@ -168,7 +175,7 @@ export default function App() {
       const next = {
         weights: rows(weights, prev.weights), inbody: rows(inbody, prev.inbody), measurements: rows(measurements, prev.measurements),
         logs: rows(logs, prev.logs), sessions: rows(sessions, prev.sessions),
-        goal: Array.isArray(goals) ? goals[0] || null : prev.goal,
+        goal: goal === undefined ? prev.goal : goal,
         days: rows(days, evMissing ? [] : prev.days),
         profile: Array.isArray(profiles) ? profiles[0] || null : prev.profile,
         planRow: Array.isArray(plans) ? plans[0] || null : prev.planRow,
@@ -177,7 +184,21 @@ export default function App() {
       store.setJson(`evolve_cache_${uid}`, next);
       return next;
     });
+    return goal;
   }, [t]);
+
+  // Save a goal and put it to use: shown at once, then read back from the server to
+  // be sure it is the one in use everywhere. { error } says why when it isn't.
+  const lastGoalAt = Date.parse(data.goal?.created_at || "") || 0;
+  const saveGoal = useCallback(async (row) => {
+    const at = new Date(Math.max(Date.now(), lastGoalAt + 1000)).toISOString();   // always after the goal it replaces
+    const r = await sb.insert("goals", { ...row, user_id: ownerRef.current, created_at: at }, { optional: ["created_at", "target_muscle_kg", "start_date", "goal_type"], quiet: true });
+    if (r.error) return { error: r.error === "setup" ? t("goalNotKept") : r.error };
+    loadRef.current.shown = ++loadRef.current.n;   // a load already under way still carries the old goal
+    if (r.data?.id != null) setData((d) => ({ ...d, goal: r.data }));
+    const inUse = await refresh();
+    return { error: r.data?.id != null && inUse !== undefined && inUse?.id !== r.data.id ? t("goalNotKept") : null };
+  }, [lastGoalAt, refresh, t]);
 
   // Saved offline (no signal at the gym): send it as soon as we're online again.
   const [pending, setPending] = useState(() => queued(store.json("evolve_user")?.id).length);
@@ -263,7 +284,7 @@ export default function App() {
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const ctx = {
-    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveProfile, setupMissing,
+    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, saveProfile, setupMissing,
     tab, setTab, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };

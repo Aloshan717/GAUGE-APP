@@ -635,6 +635,17 @@ export function goalStartDate(goal) {
   return normalizeDate(goal.start_date) || normalizeDate(goal.created_at) || null;
 }
 
+// The goal in use: the one saved last. A row without a save time counts from the
+// end of the day it starts on.
+export function newestGoal(rows) {
+  const at = (g) => Date.parse(g.created_at || "") || Date.parse(`${normalizeDate(g.start_date)}T23:59:59Z`) || 0;
+  return (rows || []).filter(Boolean).reduce((best, g) => {
+    if (!best) return g;
+    const d = at(g) - at(best);
+    return d > 0 || (d === 0 && String(g.start_date || "") > String(best.start_date || "")) ? g : best;
+  }, null);
+}
+
 // The reading closest to a date (ties → the earlier one). That value is the
 // goal's starting point for pace.
 export function baselineAt(series, field, date) {
