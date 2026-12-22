@@ -13,7 +13,7 @@
 import { coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, goalStartDate, goalTracks } from "./core.js";
 import { addDays, adaptiveMaintenance, maintenance, dailyTargets, burnByDate, arrival, typicalMuscleRate, goalDirection } from "./body.js";
 import { BY_ID, MUSCLES, MUSCLE_NAMES, logExerciseId, logMuscle } from "./exercises.js";
-import { e1rm, liftHistory, recommend, repsFor, volumeOf } from "./train.js";
+import { e1rm, liftHistory, recommend, muscleLoad, repsFor, volumeOf, weeksText } from "./train.js";
 
 const DAY = 86400000;
 const t0 = (d) => new Date(`${d}T00:00:00Z`).getTime();
@@ -176,7 +176,8 @@ function burnIn(data, week, resting) {
 }
 
 // Each exercise of the week: sets, best set, heaviest weight, and the change
-// from the last time before the week; what to do with it next time.
+// from the last time before the week; and, for a weight that has been the same
+// for about four weeks, what to do with it next time.
 function exercisesIn(data, week, train, profile) {
   const before = (data.logs || []).filter((l) => normalizeDate(l.date) && normalizeDate(l.date) < week.from && coerceNumber(l.reps) > 0);
   const upTo = (data.logs || []).filter((l) => normalizeDate(l.date) && normalizeDate(l.date) <= week.to);
@@ -196,7 +197,11 @@ function exercisesIn(data, week, train, profile) {
     const topReps = Math.max(...rows.filter((l) => (coerceNumber(l.weight_kg) || 0) === top).map((l) => coerceNumber(l.reps) || 0));
     const prevTopReps = prevDate ? Math.max(...prevRows.filter((l) => normalizeDate(l.date) === prevDate && (coerceNumber(l.weight_kg) || 0) === prevTop).map((l) => coerceNumber(l.reps) || 0)) : null;
     let next = null;
-    if (ex) next = recommend(id, liftHistory(upTo, id), repsFor(ex.group, { focus: profile.focus }));
+    if (ex) {
+      const history = liftHistory(upTo, id), sets = new Map();
+      train.logs.filter((l) => normalizeDate(l.date) === history[0]?.date).forEach((l) => { const e = logExerciseId(l); if (BY_ID[e]) sets.set(e, (sets.get(e) || 0) + 1); });
+      next = recommend(id, history, repsFor(ex.group, { focus: profile.focus }), { today: week.to, remind: false, muscleSets: muscleLoad({ ex: id }, [...sets].map(([e, n]) => ({ ex: e, sets: n }))) });
+    }
     out.push({
       key: k, id, name: ex ? ex.name : [rows[0].exercise || "?", rows[0].exercise || "?"], muscle: logMuscle(rows[0]),
       sets: rows.length, days: new Set(rows.map((l) => normalizeDate(l.date))).size,
@@ -326,10 +331,9 @@ export function weekRecs(r, { profile = {}, data = {}, week } = {}) {
   }
   if (r.food.days < MIN_LOGGED) recs.push({ k: "recLogMore", p: { n: r.food.days, m: MIN_LOGGED }, kind: "food" });
 
-  tr.exercises.filter((x) => x.next?.kind === "up").slice(0, 2)
-    .forEach((x) => recs.push({ k: "recUp", p: { name: x.name, from: x.next.from, to: x.next.weight }, kind: "up" }));
-  const stall = tr.exercises.find((x) => x.next?.kind === "stall");
-  if (stall) recs.push({ k: "recStall", p: { name: stall.name }, kind: "stall" });
+  const steady = (kind, max) => tr.exercises.filter((x) => x.next?.kind === kind).sort((a, b) => b.next.days - a.next.days).slice(0, max)
+    .forEach((x) => recs.push({ k: { up: "recUp", set: "recSet", swap: "recStall" }[kind], p: { name: x.name, from: x.next.from, to: x.next.weight, wk: weeksText(x.next.weeks) }, kind: kind === "swap" ? "stall" : "up" }));
+  steady("up", 2); steady("set", 1); steady("swap", 1);
 
   if (!recs.some((x) => x.k === "recMuscleLow")) {
     MUSCLES.map((m) => [m, tr.muscles[m] || 0]).filter(([m, s]) => s > 0 && s < (m === "Legs" ? 10 : m === "Traps" ? 6 : 8) * weeks)

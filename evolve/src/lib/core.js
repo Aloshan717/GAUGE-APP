@@ -892,7 +892,7 @@ export function coachAnalysis({ goalType, goal, scans, weights, now = Date.now()
     if ((type === "build" || type === "recomp") && muscleFlat && days >= 28) {
       findings.push({ tone: "warn", text: `Muscle hasn't moved meaningfully in ${days} days.` });
       actions.push({ kind: "protein", text: `Make sure protein reaches ${pr.low}–${pr.high} g/day (${pr.basis}) — spread over 3–6 meals.` });
-      actions.push({ kind: "training", text: "On your main lifts, once a weight has held for 3 sessions, add load or reps (progressive overload)." });
+      actions.push({ kind: "training", text: "On your main lifts, once a weight has been the same for about 4 weeks, add load or one set (progressive overload)." });
       if (type === "build" && kcalAdjust === 0) { kcalAdjust = 150; actions.push({ kind: "calories", text: "If protein is already there, add about 150 kcal/day." }); }
     }
 

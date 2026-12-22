@@ -149,7 +149,7 @@ export default function Home() {
   const L = lang === "ar" ? 1 : 0;
   const planDay = data.plan ? planDayFor(data.plan) : null;
   const active = trainSession && trainSession.date === today && (trainSession.slots || []).length ? trainSession
-    : planDay ? { date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay), done: {} } : null;
+    : planDay ? { date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay, data.logs), done: {} } : null;
   const slots = active?.slots || [];
   const lit = useMemo(() => {
     const p = new Set(), sec = new Set();

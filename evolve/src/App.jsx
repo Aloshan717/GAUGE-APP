@@ -46,8 +46,8 @@ function Toast({ value, onDone }) {
 export default function App() {
   const [lang, setLang] = useState(initialLang);
   const [theme, setTheme] = useState(initialTheme);
-  // The 3D body on Home: "original" (neon lime) or "app" (lit in the app's green). Per phone.
-  const [bodyLook, setBodyLook] = useState(() => (store.get("evolve_body_look") === "app" ? "app" : "original"));
+  // The 3D body on Home: lit in the app's green ("app"), or the neon lime "original". Per phone.
+  const [bodyLook, setBodyLook] = useState(() => (store.get("evolve_body_look") === "original" ? "original" : "app"));
   const [hashAuth] = useState(() => readAuthHash());
   const [mode, setMode] = useState(() => {
     if (hashAuth?.error) return "expired";

@@ -1,14 +1,14 @@
 // Train: today's session (from your plan, your last workout, or muscles you
-// pick), set logging with a 3-tap effort, double-progression advice, your past
-// weights, and same-muscle swaps.
+// pick), set logging with a 3-tap effort, your past weights, same-muscle swaps,
+// and a suggestion only when a weight has been the same for about four weeks.
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon, Chips, Photo, Note, Stepper, MuscleMap } from "../ui.jsx";
 import { sb, store } from "../lib/api.js";
 import { fmtNum, fmtDate } from "../lib/i18n.js";
 import { BY_ID, GROUPS, MUSCLES, MUSCLE_NAMES, logMuscle } from "../lib/exercises.js";
-import { liftHistory, recommend, setsText, recommendedCounts, adjustSession, slotMuscle, groupSlots, customMatch, setAllSets, suggestedSets,
-  pastWorkouts, lastTimeFor, slotsFromItems, sameExercise, bestOf, recordKind, recordIndex, volumeOf, restSeconds, MAX_PER_MUSCLE, MAX_SETS, coverage } from "../lib/train.js";
+import { liftHistory, recommend, muscleLoad, carrySets, setsText, recommendedCounts, adjustSession, slotMuscle, groupSlots, customMatch, setAllSets, suggestedSets,
+  pastWorkouts, lastTimeFor, slotsFromItems, sameExercise, bestOf, recordKind, recordIndex, volumeOf, restSeconds, MAX_PER_MUSCLE, MAX_SETS, coverage, weeksText } from "../lib/train.js";
 import { enqueue, patchQueued, dropQueued, tempId, isTemp } from "../lib/queue.js";
 import { primeSound, scheduleBeep, cancelBeep, buzz } from "../lib/sound.js";
 import { slotMuscles, muscleNames, customMuscles } from "../lib/muscles.js";
@@ -29,8 +29,8 @@ const isComplete = (slot, session) => {
   return rows > 0 && (session?.done?.[slot.id] || []).filter(Boolean).length >= rows;
 };
 
-export function sessionFromPlanDay(day) {
-  return day.slots.map((s, i) => ({ id: `p${i}`, group: s.group, ex: s.ex, origEx: s.ex, sets: s.sets, reps: s.reps, muscle: GROUPS[s.group]?.muscle }));
+export function sessionFromPlanDay(day, logs) {
+  return day.slots.map((s, i) => ({ id: `p${i}`, group: s.group, ex: s.ex, origEx: s.ex, sets: carrySets(s.ex, s.sets, logs), reps: s.reps, muscle: GROUPS[s.group]?.muscle }));
 }
 
 // Your own exercise looks like a library one to the card.
@@ -117,7 +117,10 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
   const works = slotMuscles(slot.custom ? { ...slot, parts: slot.parts || own?.parts } : slot);
   const today = localISO();
   const history = useMemo(() => (slot.custom ? liftHistory(logs, null, customMatch(slot.name)) : liftHistory(logs, slot.ex)).filter((h) => h.date < today), [logs, slot.ex, slot.name, slot.custom, today]);
-  const rec = recommend(slot.ex, history, slot.reps);
+  const load = muscleLoad(slot, (session.slots || []).map((s) => ({ ...s, sets: rowsOf(s, session) })));
+  const rec = useMemo(() => recommend(slot.ex, history, slot.reps, { today, muscleSets: load }), [slot.ex, history, slot.reps, today, load]);
+  // The suggestion taken for today's workout, if any ("up" or "set").
+  const taken = rec && session.pick?.[slot.id]?.ex === (slot.ex || slot.name) ? session.pick[slot.id].kind : null;
   const last = history[0];
   const swapped = slot.origEx && slot.ex !== slot.origEx;
   const done = session.done?.[slot.id] || [];
@@ -125,8 +128,9 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
   const extra = session.extra?.[slot.id] || 0;
   const rows = Math.max(slot.sets + extra, done.length);
   const complete = rows > 0 && saved >= rows;
-  const recText = t(`recT_${rec.kind}`, { w: fmtNum(rec.weight, 2), r: rec.reps, lo: slot.reps[0], hi: slot.reps[1], n: rec.n, next: rec.next, from: rec.kind === "reps" ? rec.from : fmtNum(rec.from, 2) });
   const bodyweight = ex.equip.length === 1 && ex.equip[0] === "body";
+  const recText = rec && t(`recT_${rec.kind === "set" ? (rec.why === "jump" ? "jump" : bodyweight ? "setBody" : "set") : rec.why === "easy" ? "easy" : rec.kind}`,
+    { from: fmtNum(rec.from, 2), w: fmtNum(rec.weight, 2), add: fmtNum(rec.add, 2), hi: slot.reps[1], wk: weeksText(rec.weeks)[L(lang)] });
   const name = ex.name[L(lang)];
   const main = muscleNames(works.primary, lang), helps = muscleNames(works.secondary, lang);
   const info = () => openSheet("exInfo", slot.custom ? { name: slot.name, muscle } : { ex: slot.ex });
@@ -214,6 +218,19 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
     extra: { ...(s.extra || {}), [slot.id]: 0 },
   }));
 
+  // Take a suggestion for today, or tap it again to undo it.
+  const take = (kind) => setSession((s) => {
+    const was = taken, pick = { ...(s.pick || {}) };
+    const add = (kind === "set" && was !== "set" ? 1 : 0) - (was === "set" ? 1 : 0);
+    if (was === kind) delete pick[slot.id]; else pick[slot.id] = { ex: slot.ex || slot.name, kind };
+    return { ...s, pick, slots: s.slots.map((x) => (x.id === slot.id ? { ...x, sets: Math.max(1, saved, x.sets + add) } : x)) };
+  });
+  const recBtn = (kind, label) => (
+    <button key={kind} type="button" className={`btn sm${taken === kind || (!taken && rec.kind === kind) ? " primary" : ""}`} aria-pressed={taken === kind} onClick={() => take(kind)}>
+      <Icon name={taken === kind ? "check" : "plus"} size={15} stroke={2.8} />{label}
+    </button>
+  );
+
   const todayText = done.filter(Boolean).map((d) => `${+d.kg}×${d.reps}`).join(" · ");
   return (
     <div id={`ex-${slot.id}`} className={`card tight ex-card${complete ? " complete" : ""}`}>
@@ -240,11 +257,23 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
       </div>
       <div className="muscle-line">
         <span className="dot" />
-        <span><b style={{ color: "var(--text)" }}>{main.join(" · ")}</b>{helps.length > 0 && <span className="muted"> · {t("helpsTxt", { list: helps.join("، ") })}</span>}</span>
+        <span><b style={{ color: "var(--text)" }}>{main.join(" · ")}</b>{helps.length > 0 && <span className="muted"> · {t("helpsTxt", { list: helps.join(lang === "ar" ? "، " : ", ") })}</span>}</span>
       </div>
       {complete
         ? <div className="today-line"><Icon name="check" size={15} stroke={2.6} color="var(--accent)" /><span>{t("todayDid", { sets: LTR(todayText) })}</span></div>
-        : <div className={`rec ${rec.kind}`}><b>{t(`rec_${rec.kind}`)}</b><span>{recText}</span></div>}
+        : rec && (
+          <div className={`rec ${rec.kind}`}>
+            <b>{t(`rec_${rec.kind}`)}</b>
+            <span>{recText}</span>
+            {rec.kind !== "swap" && (
+              <div className="rec-acts">
+                {["up", "set"].filter((k) => k === rec.kind || (k === "up" ? rec.canUp : rec.canSet))
+                  .map((k) => recBtn(k, k === "up" ? t("recAddKg", { n: fmtNum(rec.add, 2) }) : t("recAddSet")))}
+              </div>
+            )}
+            <span className="small muted">{t(taken ? "recTaken" : "recSkip")}</span>
+          </div>
+        )}
       <div className="row" style={{ gap: 8 }}>
         <button className={`btn sm grow${complete && !open ? " soft" : ""}`} onClick={onToggle}>{open ? t("done") : complete ? t("editSets") : t("tapToLog")}</button>
         {!slot.custom && !complete && (
@@ -266,12 +295,14 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
             <Stepper small value={rows} min={Math.max(1, done.length)} max={MAX_SETS} onChange={setSets} label={`${t("setsThis")} · ${name}`} />
           </div>
           <History history={history} onAll={info} />
+          {!last && <div className="small muted">{t("firstTip", { r: Math.max(slot.reps[0], slot.reps[1] - 2) })}</div>}
           <div className="set-row head"><span className="center">{t("colSet")}</span><span className="center">{t("colPrev")}</span><span className="center">{t("colKg")}</span><span className="center">{t("colReps")}</span><span /></div>
           {Array.from({ length: rows }, (_, i) => {
             const prev = last?.sets[i] || last?.sets[last.sets.length - 1];
+            const up = taken === "up" && prev?.weight_kg === rec.from;   // lighter warm-up sets stay as they were
             return (
-              <SetRow key={`${slot.ex || slot.name}-${i}`} n={i + 1} prev={prev ? `${+prev.weight_kg}×${prev.reps}` : ""}
-                initKg={rec.weight ?? (bodyweight ? 0 : prev?.weight_kg)} initReps={rec.reps} done={done[i] || null} bodyweight={bodyweight}
+              <SetRow key={`${slot.ex || slot.name}-${i}-${taken === "up" ? "up" : ""}`} n={i + 1} prev={prev ? `${+prev.weight_kg}×${prev.reps}` : ""}
+                initKg={up ? rec.weight : prev?.weight_kg ?? (bodyweight ? 0 : null)} initReps={up ? rec.reps : prev?.reps ?? Math.max(slot.reps[0], slot.reps[1] - 2)} done={done[i] || null} bodyweight={bodyweight}
                 pr={i === prAt} onSave={(v) => saveSet(i, v)} onDelete={() => deleteSet(i)} />
             );
           })}
@@ -365,7 +396,7 @@ export default function Train() {
   const defaultMode = () => store.get(MODE_KEY) || (workouts.length ? "last" : "auto");
 
   // Default: today's plan day if there is one.
-  const active = session && session.date === today ? session : planDay ? { date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay), done: {} } : null;
+  const active = session && session.date === today ? session : planDay ? { date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay, data.logs), done: {} } : null;
   const setActive = (fn) => setSession((s) => fn(s && s.date === today ? s : active));
   const picking = active?.source !== "plan";
   const muscles = active?.muscles || [];
@@ -378,7 +409,7 @@ export default function Train() {
     nx.slots = adjustSession(base.slots || [], { muscles: nx.muscles, counts: nx.counts, sets: nx.sets, logs: data.logs, profile });
     return nx;
   };
-  const usePlanDay = () => setSession({ date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay), done: {} });
+  const usePlanDay = () => setSession({ date: today, source: "plan", name: planDay.name, slots: sessionFromPlanDay(planDay, data.logs), done: {} });
 
   // Same as last time: each muscle's exercises from the last time you trained
   // it, with the sets you did (the suggestion when there is no past workout).

@@ -2,6 +2,7 @@
 import { GROUPS, BY_ID, groupItems, usable, logExerciseId, logMuscle, canonicalId } from "./exercises.js";
 import { musclesOf, customMuscles, partsOf } from "./muscles.js";
 import { coerceNumber, normalizeDate } from "./core.js";
+import { localISO } from "./body.js";
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
@@ -155,62 +156,107 @@ export function weightStep(exerciseId, kg) {
 const top = (sess) => Math.max(...sess.sets.map((s) => s.weight_kg));
 const atTop = (sess) => { const t = top(sess); return sess.sets.filter((s) => s.weight_kg === t); };
 const minAtTop = (sess) => Math.min(...atTop(sess).map((s) => s.reps));
-const maxAtTop = (sess) => Math.max(...atTop(sess).map((s) => s.reps));
-const roundTo = (kg, step) => (step > 0 ? Math.round(kg / step) * step : Math.round(kg));
 
-// Sessions at one weight before the app asks for more: one good day is not
-// enough — you own a weight once you've done it three times.
-export const HOLD_SESSIONS = 3;
-const totalReps = (sess) => sess.sets.reduce((a, s) => a + s.reps, 0);
+// ─── When to add weight or a set ────────────────────────────────────────────
+// The app stays quiet while you train. It suggests something only once a weight
+// has been the same for a good while, and then not again for two weeks.
+// What the numbers rest on:
+//  · ACSM position stand (2009): add 2–10% once you do more reps than the target.
+//  · Plotkin et al. (2022): adding reps or adding load build muscle about equally,
+//    so reps still climbing on the same weight is progress and needs no advice.
+//  · Grgic et al. (2020): the same lift varies about 4% from day to day, so one
+//    good or bad session says little.
+//  · Adding sets every 2 weeks or every 4 weeks gave the same gains in trained
+//    women over 12 weeks, so waiting costs nothing. No study names an exact wait:
+//    four weeks is our careful choice.
+//  · Scarpelli et al. (2020): a small rise on your own past sets (about 20%) beat a
+//    fixed number; rises of 30–60% added no muscle in trained men (2024). So: one set.
+//  · Remmert et al. (2025, preprint): past about 11 sets for a muscle in one
+//    workout, helpers counted as half, more sets show no clear benefit.
+export const STEADY_DAYS = 28, STEADY_SESSIONS = 4, REMIND_DAYS = 14;
+const BREAK_DAYS = 21, MAX_JUMP = 0.1, MUSCLE_SETS = 11, EXERCISE_SETS = 5;
+const daysFrom = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+const repsAtTop = (sess) => atTop(sess).reduce((a, s) => a + s.reps, 0) / atTop(sess).length;
+const mean = (list) => list.reduce((a, x) => a + x, 0) / list.length;
 
-// How many sessions in a row, newest first, were at this level: the same top
-// weight (for bodyweight work, also the same best set, since reps are the load).
-function sessionsAtLevel(history, bodyweight) {
-  const level = (h) => (bodyweight ? `${top(h)}|${maxAtTop(h)}` : top(h));
-  const at = level(history[0]);
-  let n = 0;
-  for (const h of history) {
-    if (!h.sets.length || level(h) !== at) break;
-    n++;
+// The sessions, newest first, since the weight or the number of sets last went
+// up. One lighter day in between is ignored; two in a row, a heavier day or
+// three weeks off start the count again.
+export function steadySessions(history) {
+  const w = top(history[0]), run = [];
+  let lighter = 0;
+  for (let i = 0; i < history.length; i++) {
+    const h = history[i], at = top(h);
+    if (at > w || (i && daysFrom(h.date, history[i - 1].date) > BREAK_DAYS)) break;
+    if (at < w) { if (++lighter > 1) break; continue; }
+    lighter = 0;
+    run.push(h);
   }
-  return n;
+  let most = 0, from = run.length - 1;
+  for (let i = run.length - 1; i >= 0; i--) if (run[i].sets.length > most) { most = run[i].sets.length; from = i; }
+  return run.slice(0, from + 1);
 }
 
-// Double progression, one step at a time: keep a weight for 3 sessions, then
-// add weight (every set reached the top of the range) or a rep (it didn't).
-// Returns { kind, weight, reps, n } — the UI turns it into a sentence.
-//   fresh: no history · same: repeat it, session n+1 of 3 · hold: same weight, reach the range
-//   up: 3 sessions done, add weight · more: 3 sessions done, add a rep · reps: bodyweight, add 2 reps
-//   down: missed the range twice → lighter · stall: 6+ sessions on one weight with no gain
-export function recommend(exerciseId, history, [lo, hi]) {
-  const last = history?.[0];
-  if (!last || !last.sets.length) return { kind: "fresh", weight: null, reps: Math.max(lo, hi - 2) };
-  const w = top(last);
-  const minR = minAtTop(last), maxR = maxAtTop(last);
-  const step = weightStep(exerciseId, w);
-  const allEasy = last.sets.every((s) => s.effort === "easy");
-  const n = sessionsAtLevel(history, step === 0);
+// null (nothing to say, almost always) or { kind, why, ... }:
+//   up: add the smallest plate (you own this weight) · set: add one set (weight and reps are stuck)
+//   swap: stuck, and this muscle already gets enough sets → another exercise
+// `today`: the day of the workout. `muscleSets`: sets this muscle gets in it (see muscleLoad).
+// `remind`: say it on the first workout after 4 weeks, then every 2 weeks; false = whenever it holds.
+export function recommend(exerciseId, history, [lo, hi], { today = localISO(), muscleSets = 0, remind = true } = {}) {
+  if (!history?.[0]?.sets.length || daysFrom(history[0].date, today) > BREAK_DAYS) return null;
+  const run = steadySessions(history), last = run[0];
+  const days = daysFrom(run[run.length - 1].date, today);
+  if (days < STEADY_DAYS || run.length < STEADY_SESSIONS) return null;
+  if (remind && run.length > STEADY_SESSIONS) {
+    const turn = (d) => Math.floor((d - STEADY_DAYS) / REMIND_DAYS);
+    if (turn(days) === turn(daysFrom(run[run.length - 1].date, last.date))) return null;   // said it last time
+  }
 
-  // Too heavy: under the range twice running at this weight → lighter.
-  if (minR < lo) {
-    const prev = history[1];
-    if (prev && top(prev) === w && minAtTop(prev) < lo) {
-      return { kind: "down", weight: Math.max(0, roundTo(w * 0.9, step || 1)), reps: Math.min(hi, lo + 2), from: w, n };
-    }
-    return { kind: "hold", weight: w, reps: lo, n };
-  }
-  // Not yet three sessions at this weight: repeat it.
-  if (n < HOLD_SESSIONS) return { kind: "same", weight: w, reps: maxR, n, next: n + 1 };
+  const w = top(last), step = weightStep(exerciseId, w), two = run.slice(0, 2);
+  const sets = Math.max(...two.map((h) => h.sets.length));
+  const strong = two.every((h) => minAtTop(h) >= hi);
+  const easy = two.every((h) => minAtTop(h) >= lo && h.sets.every((s) => s.effort === "easy"));
+  const room = sets < EXERCISE_SETS && Math.max(muscleSets, sets) + 1 <= MUSCLE_SETS;
+  const jump = strong && easy && (step * 2) / w <= MAX_JUMP ? step * 2 : step;
+  const out = (kind, why) => ({
+    kind, why, from: w, weight: +(w + jump).toFixed(2), add: jump, reps: lo, sets, days, weeks: Math.floor(days / 7), n: run.length,
+    canUp: step > 0 && kind !== "swap" && minAtTop(last) > lo, canSet: room,
+  });
 
-  // Twice the hold and the reps haven't moved since the last three sessions → stuck.
-  if (n >= HOLD_SESSIONS * 2 && totalReps(last) <= totalReps(history[HOLD_SESSIONS])) {
-    return { kind: "stall", weight: w, reps: Math.min(maxR + 1, hi), n };
+  if (step > 0 && (strong || easy)) {
+    // The smallest plate is a big jump on a light weight: a set first, then the weight.
+    if (step / w > MAX_JUMP && room && sets < 4) return out("set", "jump");
+    return out("up", strong ? "strong" : "easy");
   }
-  if (minR >= hi) {
-    if (step === 0) return { kind: "reps", weight: w, reps: maxR + 2, from: maxR, n };
-    return { kind: "up", weight: +(w + (allEasy ? step * 2 : step)).toFixed(2), reps: lo, from: w, n };
-  }
-  return { kind: "more", weight: w, reps: Math.min(maxR + 1, hi), n };
+  // Compare the last two workouts with the two from about four weeks before.
+  const recent = run.filter((h) => daysFrom(h.date, today) <= STEADY_DAYS + 7);
+  const span = recent.length >= STEADY_SESSIONS ? recent : run.slice(0, STEADY_SESSIONS);
+  if (mean(two.map(repsAtTop)) - mean(span.slice(-2).map(repsAtTop)) >= 1) return null;   // reps still climbing
+  return room ? out("set", "stuck") : out("swap", "enough");
+}
+
+// "5 weeks" in both languages: [en, ar].
+export const weeksText = (n) => [`${n} weeks`, n <= 10 ? `${n} أسابيع` : `${n} أسبوع`];
+
+// How many sets the main muscle of `slot` gets in a workout: its own exercises
+// count in full, exercises where it only helps count half.
+const FAMILY = [[/Chest$/, "chest"], [/^(traps|midTraps|lowerTraps|midBack)$/, "upperBack"], [/Lats$|^lats$/, "lats"], [/^triceps/, "triceps"],
+  [/^(biceps|brachialis)/, "biceps"], [/^(quads|rectusFemoris)/, "quads"], [/^hams/, "hamstrings"], [/Abs$/, "abs"], [/^forearm|^brachioradialis/, "forearms"]];
+const family = (k) => (FAMILY.find(([re]) => re.test(k)) || [0, k])[1];
+export function muscleLoad(slot, slots = []) {
+  const works = (s) => (s.custom ? { primary: slotMain(s), secondary: [] } : musclesOf(s.ex));
+  const main = family(works(slot).primary[0] || "");
+  return slots.reduce((a, s) => {
+    const m = works(s), n = s.sets || 0;
+    return a + (m.primary.some((k) => family(k) === main) ? n : m.secondary.some((k) => family(k) === main) ? n / 2 : 0);
+  }, 0);
+}
+
+// Sets for an exercise today: the usual number, or what you did last time when
+// that was more — so a set you added stays added.
+export function carrySets(exerciseId, base, logs, today = localISO()) {
+  const last = liftHistory(logs, exerciseId).find((h) => h.date < today);
+  return last && last.sets.length > base ? Math.min(last.sets.length, Math.max(base, EXERCISE_SETS)) : base;
 }
 
 // "75×12 · 75×12 · 75×11"
@@ -314,7 +360,8 @@ export function adjustSession(slots = [], { muscles = [], counts = {}, sets = nu
       const ex = pickExercise(g, logs, opts, used, 0, parts ? aims(parts) : null);
       if (!ex) { skip.add(i); continue; }
       used.add(ex);
-      out.push(makeSlot({ group: g, ex, muscle: m, profile, sets: sets || undefined }));
+      const slot = makeSlot({ group: g, ex, muscle: m, profile, sets: sets || undefined });
+      out.push(sets ? slot : { ...slot, sets: carrySets(ex, slot.sets, logs) });
       have++;
     }
   }

@@ -50,6 +50,10 @@ npm test         # logic tests (core from Gauge + Evolve)
 npm run build
 ```
 
+Weight suggestions: the Train page stays quiet until a weight has been the same for four weeks
+(and four workouts), then suggests the smallest plate or one more set, at most every two weeks.
+The rule and the studies behind it are in `src/lib/train.js` (`recommend`).
+
 Code map: `src/lib/` pure logic (tested) · `src/screens/` pages · `src/sheets/` bottom sheets ·
 `api/` Vercel functions (`scan`, `burn`, `invite`) · `supabase/` SQL.
 

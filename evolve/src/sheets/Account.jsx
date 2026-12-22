@@ -37,7 +37,7 @@ export function Account() {
         <Seg options={[["dark", t("dark")], ["light", t("light")]]} value={theme} onChange={changeTheme} label={t("appearance")} />
       </div>
       <div className="col"><span className="label">{t("bodyLook")}</span>
-        <Seg options={[["original", t("bodyLookOriginal")], ["app", t("bodyLookApp")]]} value={bodyLook} onChange={changeBodyLook} label={t("bodyLook")} />
+        <Seg options={[["app", t("bodyLookApp")], ["original", t("bodyLookOriginal")]]} value={bodyLook} onChange={changeBodyLook} label={t("bodyLook")} />
         <span className="small muted">{t(bodyLook === "app" ? "bodyLookAppSub" : "bodyLookOriginalSub")}</span>
       </div>
       <div className="col"><span className="label">{t("language")}</span>
