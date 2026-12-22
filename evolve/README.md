@@ -57,4 +57,7 @@ The rule and the studies behind it are in `src/lib/train.js` (`recommend`).
 Code map: `src/lib/` pure logic (tested) · `src/screens/` pages · `src/sheets/` bottom sheets ·
 `api/` Vercel functions (`scan`, `burn`, `invite`) · `supabase/` SQL.
 
-Exercise photos: [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain).
+Exercise clips: [Open Exercises Dataset](https://github.com/laurentwu/open-exercises-dataset) by Laurent Wu
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), recoloured to the app's green by `scripts/bake-moves.py`.
+Which exercise shows which clip is in `src/lib/moves.js`; the files are in `../gauge-project/public/moves` (served at `/moves/`).
+Exercises without a clip use photos from [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain).

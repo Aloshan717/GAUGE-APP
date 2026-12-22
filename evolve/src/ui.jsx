@@ -3,6 +3,7 @@ import React, { useEffect, useRef } from "react";
 import { useApp } from "./ctx.js";
 import { fmtDate, fmtNum } from "./lib/i18n.js";
 import { exerciseImages } from "./lib/exercises.js";
+import { hasMove, moveSrc } from "./lib/moves.js";
 import { FRONT, BACK } from "./lib/bodymap.js";
 import { regionLevels, focusBox, mainView } from "./lib/muscles.js";
 
@@ -271,14 +272,18 @@ export function Empty({ icon, title, text, action }) {
   );
 }
 
-// Exercise photo with a graceful fallback when offline or missing.
-// frame 0 = start of the movement, 1 = end.
-export function Photo({ ex, small, big, frame = 0 }) {
-  const srcs = ex?.photo ? [ex.photo] : exerciseImages(ex, frame);
+// How an exercise looks: the green drawing when there is one (a still, or moving
+// with `move`), else its photo, else an icon. Falls down that list when offline.
+// frame (photos only): 0 = start of the movement, 1 = end.
+const stillOnly = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+export function Photo({ ex, small, big, move, frame = 0 }) {
+  const { theme } = useApp();
+  const drawn = !ex?.photo && hasMove(ex) ? [moveSrc(ex, theme, !move || stillOnly())] : [];
+  const srcs = ex?.photo ? [ex.photo] : [...drawn, ...exerciseImages(ex, frame)];
   const [i, setI] = React.useState(0);
-  React.useEffect(() => setI(0), [ex?.id, frame]);
+  React.useEffect(() => setI(0), [ex?.id, frame, theme, move]);
   return (
-    <div className={`ex-photo${small ? " sm" : ""}${big ? " xl" : ""}`}>
+    <div className={`ex-photo${small ? " sm" : ""}${big ? " xl" : ""}${i < drawn.length ? " drawn" : ""}`}>
       {i < srcs.length
         ? <img src={srcs[i]} alt="" loading="lazy" onError={() => setI((n) => n + 1)} />
         : <Icon name={ex?.equip?.includes("machine") ? "machine" : "train"} size={small ? 22 : 26} />}

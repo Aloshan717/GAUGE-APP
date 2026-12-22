@@ -241,6 +241,8 @@ select.input { appearance: none; }
 .ex-photo img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
 .ex-photo.xl { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 14px; }
 .ex-photo.xl img { object-fit: contain; }
+.ex-photo.drawn img { object-fit: contain; background: none; }   /* drawn on --surface2: see scripts/bake-moves.py */
+a.quiet { color: inherit; }
 button.ex-media { border: none; background: none; padding: 0; border-radius: 14px; flex: none; color: inherit; }
 /* Muscle map: front and back, main muscles bright, helpers lighter */
 .mmap { display: inline-flex; gap: 2px; flex: none; }

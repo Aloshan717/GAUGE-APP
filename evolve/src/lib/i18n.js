@@ -47,6 +47,7 @@ export const STR = {
     rotate: "Rotate", changeMuscles: "Change today's muscles", restTitle: "Rest day", restNextLine: "Next: {name} · {day}", trainAnyway: "Train anyway",
     pickLine: "Pick the muscles — Evolve builds the session.",
     bodyTurnHint: "Drag to turn the body, or tap for the other side", motionPause: "Pause movement", motionPlay: "Play movement",
+    drawCredit: "Exercise drawings:", drawChanged: "colours changed",
     bodyLook: "Body on Home", bodyLookOriginal: "Original", bodyLookApp: "App colours", bodyLookOriginalSub: "Neon lime on a dark stage. Main muscles only.", bodyLookAppSub: "Same body in Evolve green. Helper muscles glow softly, and the stage follows light and dark.",
     balTitle: "Daily balance", logFood: "Log food", kcalLeftLbl: "kcal left", kcalOverLbl: "kcal over", kcalTodayLbl: "kcal today", proLeftLine: "{n} g left", proOverLine: "{n} g over",
     progressTitle: "Progress",
@@ -345,6 +346,7 @@ export const STR = {
     saveChange: "Save change", setSaved: "Saved set", deleteSet: "Delete set", editHint: "Saved sets stay editable — change a number and tap ✓ again.",
     setsThis: "Sets for this exercise", setsThisHint: "Change it any time", setsPerHint: "Or change each exercise on its own below.", plSets: "Sets · {lo}–{hi} reps",
     helpsTxt: "helps: {list}", worksA11y: "Muscles worked: {list}", exInfoA11y: "Photos and muscles: {name}", exInfoTitle: "Exercise details",
+    exNear: "The same movement on a similar machine",
     exStart: "Start", exEnd: "End", bodyFront: "Front", bodyBack: "Back", mainMuscles: "Main muscles", helperMuscles: "Also works",
     ownExTag: "Your exercise", ownExMap: "Your own exercise — the map shows the muscle you added it under.",
 
@@ -402,6 +404,7 @@ export const STR = {
     rotate: "تدوير", changeMuscles: "غيّر عضلات اليوم", restTitle: "يوم راحة", restNextLine: "التالي: {name} · {day}", trainAnyway: "تمرّن على أي حال",
     pickLine: "اختر العضلات و Evolve يبني لك الجلسة.",
     bodyTurnHint: "اسحب لتدوير الجسم أو المس لعرض الجانب الآخر", motionPause: "أوقف الحركة", motionPlay: "شغّل الحركة",
+    drawCredit: "رسوم التمارين:", drawChanged: "مع تغيير الألوان",
     bodyLook: "الجسم في الرئيسية", bodyLookOriginal: "الأصلي", bodyLookApp: "ألوان التطبيق", bodyLookOriginalSub: "أخضر ليموني نيون على خلفية داكنة، للعضلات الأساسية فقط.", bodyLookAppSub: "نفس الجسم بأخضر Evolve، والعضلات المساعدة بإضاءة أخف، والخلفية تتبع الوضع الفاتح والداكن.",
     balTitle: "ميزان اليوم", logFood: "سجّل أكل", kcalLeftLbl: "سعرة باقية", kcalOverLbl: "سعرة زيادة", kcalTodayLbl: "سعرة اليوم", proLeftLine: "باقي {n} جم", proOverLine: "زيادة {n} جم",
     progressTitle: "مقدار التقدم",
@@ -684,6 +687,7 @@ export const STR = {
     saveChange: "احفظ التعديل", setSaved: "مجموعة محفوظة", deleteSet: "احذف المجموعة", editHint: "المجموعة المحفوظة تقدر تعدّلها — غيّر الرقم واضغط ✓ مرة ثانية.",
     setsThis: "عدد المجموعات لهالتمرين", setsThisHint: "غيّره متى ما تبي", setsPerHint: "أو غيّر كل تمرين لحاله تحت.", plSets: "المجموعات · {lo}–{hi} تكرار",
     helpsTxt: "يساعد: {list}", worksA11y: "العضلات اللي يشغّلها: {list}", exInfoA11y: "صور وعضلات: {name}", exInfoTitle: "تفاصيل التمرين",
+    exNear: "نفس الحركة على جهاز مشابه",
     exStart: "البداية", exEnd: "النهاية", bodyFront: "أمام", bodyBack: "خلف", mainMuscles: "العضلات الأساسية", helperMuscles: "عضلات مساعدة",
     ownExTag: "تمرينك الخاص", ownExMap: "تمرينك الخاص — الخريطة تبيّن العضلة اللي أضفته تحتها.",
 

@@ -236,7 +236,7 @@ function ExerciseCard({ slot, logs, session, setSession, open, onToggle, onRemov
     <div id={`ex-${slot.id}`} className={`card tight ex-card${complete ? " complete" : ""}`}>
       <div className="row top">
         <button type="button" className="ex-media" onClick={info} aria-label={t("exInfoA11y", { name })}>
-          <Photo ex={ex} />
+          <Photo ex={ex} move={open} />
           {complete && <span className="done-badge" aria-hidden="true"><Icon name="check" size={15} stroke={3} /></span>}
         </button>
         <button type="button" className="grow col" onClick={onToggle} aria-expanded={open} style={{ gap: 3, border: "none", background: "none", padding: 0, color: "inherit", textAlign: "start" }}>

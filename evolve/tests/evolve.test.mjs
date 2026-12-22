@@ -19,7 +19,8 @@ import { reportDoc, docText } from "../src/lib/reportdoc.js";
 import { pdfBytes } from "../src/lib/pdf.js";
 import { sculpt, partNames, partFor, sceneFor, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { MOVES, NEAR, moveSrc } from "../src/lib/moves.js";
 import { join } from "node:path";
 
 let passed = 0, failed = 0;
@@ -487,6 +488,33 @@ test("every exercise has a known group and muscles on the map; photos are unique
   assert.equal(new Set(EXERCISES.map((e) => e.id)).size, EXERCISES.length);
   const imgs = EXERCISES.map((e) => e.img).filter(Boolean);
   assert.equal(new Set(imgs).size, imgs.length);
+});
+test("moving clips: every one points at a real exercise and its files exist in both themes", () => {
+  const dir = new URL("../../gauge-project/public/moves/", import.meta.url);
+  const has = (p) => existsSync(new URL(p, dir));
+  for (const [id, clip] of Object.entries(MOVES)) {
+    assert.equal(BY_ID[id]?.id, id, `${id} is not an exercise`);
+    for (const th of ["dark", "light"]) assert.ok(has(`${th}/${clip}.webp`) && has(`${th}/still/${clip}.webp`), `${clip} (${th})`);
+  }
+  assert.ok(Object.keys(MOVES).length >= 250, `${Object.keys(MOVES).length} clips`);
+  // No file left behind that nothing shows.
+  const used = new Set(Object.values(MOVES).map((c) => `${c}.webp`));
+  for (const th of ["dark", "light"]) for (const f of readdirSync(new URL(`${th}/`, dir))) assert.ok(f === "still" || used.has(f), `unused ${th}/${f}`);
+});
+test("moving clips: 'a similar machine' is only for machines with no photo", () => {
+  for (const id of NEAR) assert.ok(MOVES[id] && !BY_ID[id].img && BY_ID[id].equip.includes("machine"), id);
+});
+test("moving clips: address by theme, still for lists, nothing when there is no clip", () => {
+  assert.match(moveSrc(BY_ID.bench_press, "dark"), /^\/moves\/dark\/barbell-bench-press\.webp\?v=\d+$/);
+  assert.match(moveSrc(BY_ID.bench_press, "light", true), /^\/moves\/light\/still\/barbell-bench-press\.webp\?v=\d+$/);
+  const none = EXERCISES.find((e) => !MOVES[e.id]);
+  assert.equal(moveSrc(none, "dark"), null); assert.equal(moveSrc(null, "dark"), null);
+});
+test("moving clips sit on the app's own tile colour", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8"), py = readFileSync(new URL("../scripts/bake-moves.py", import.meta.url), "utf8");
+  const tiles = [...css.matchAll(/--surface2: #([0-9a-f]{6})/g)].map((m) => m[1].match(/../g).map((h) => parseInt(h, 16)).join(", "));
+  const [, dark, light] = py.match(/TILE = \{"dark": \(([^)]+)\), "light": \(([^)]+)\)/);
+  assert.deepEqual([dark, light], tiles.slice(0, 2));
 });
 test("plenty of swaps: biceps alone has 20+ in a full gym", () => {
   assert.ok(swapOptions("db_curl", { equipment: "gym" }).length >= 20);

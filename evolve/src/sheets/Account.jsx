@@ -50,6 +50,10 @@ export function Account() {
       {admin?.admin && <Row title={t("invite")} sub={t("inviteSub")} action={<Icon name="mail" size={18} />} onClick={() => openSheet("invite", { fromAccount: true })} />}
       <Row title={t("myData")} sub={t("myDataSub")} action={<Icon name="lock" size={16} />} color="var(--muted)" />
       <button className="btn danger" onClick={signOut}>{t("signOut")}</button>
+      <div className="small muted center">
+        {t("drawCredit")} <a className="quiet" href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener noreferrer"><bdi>Open Exercises Dataset, Laurent Wu</bdi></a>
+        {" · "}<a className="quiet" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer"><bdi>CC BY 4.0</bdi></a>{" · "}{t("drawChanged")}
+      </div>
       <div className="small muted center ltr">{t("version", { v: version })}</div>
     </>
   );

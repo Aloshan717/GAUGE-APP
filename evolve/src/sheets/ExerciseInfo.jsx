@@ -1,9 +1,10 @@
-// One exercise up close: how it looks (start → end), the exact muscle parts it
+// One exercise up close: how it moves (or photos of its start and end), the exact muscle parts it
 // works (zoomed in, plus the whole body), and every time you did it.
 import React from "react";
 import { useApp } from "../ctx.js";
 import { Photo, MuscleMap, Spark, Icon } from "../ui.jsx";
 import { BY_ID, GROUPS, MUSCLE_NAMES } from "../lib/exercises.js";
+import { hasMove, NEAR } from "../lib/moves.js";
 import { musclesOf, customMuscles, muscleNames, mainView } from "../lib/muscles.js";
 import { liftHistory, customMatch, setsText } from "../lib/train.js";
 import { findMine } from "../lib/myex.js";
@@ -40,7 +41,12 @@ export default function ExerciseInfo({ ctx }) {
         <div className="small sub">{ex ? ex.gear[L] : `${t("ownExTag")} · ${(MUSCLE_NAMES[muscle] || [muscle, muscle])[L]}`}</div>
       </div>
       {choose && <button type="button" className="btn primary lg" onClick={choose}><Icon name="swap" size={18} />{t("useThisEx")}</button>}
-      {ex?.img && (
+      {hasMove(ex) ? (
+        <div className="col" style={{ gap: 4 }}>
+          <Photo ex={ex} big move />
+          {NEAR.has(ex.id) && <span className="small muted center">{t("exNear")}</span>}
+        </div>
+      ) : ex?.img && (
         <div className="grid2">
           <div className="col" style={{ gap: 4 }}><Photo ex={ex} big frame={0} /><span className="small muted center">{t("exStart")}</span></div>
           <div className="col" style={{ gap: 4 }}><Photo ex={ex} big frame={1} /><span className="small muted center">{t("exEnd")}</span></div>
