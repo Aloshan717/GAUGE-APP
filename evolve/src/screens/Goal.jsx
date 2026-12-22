@@ -1,10 +1,10 @@
 // Goal: targets, is it realistic, give-me-the-date, daily calories/protein, coach, plan.
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
-import { Icon, Seg, Field, Note } from "../ui.jsx";
+import { Icon, Seg, Field, Note, DateInput } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
 import { sb, store } from "../lib/api.js";
-import { coerceNumber, goalMuscleKg, musclePercent } from "../lib/core.js";
+import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks } from "../lib/core.js";
 import { feasibility, consistency, goalDirection, localISO } from "../lib/body.js";
 import { weeklySets } from "../lib/plan.js";
 import { reportPeriod } from "../lib/weekly.js";
@@ -26,6 +26,7 @@ export default function Goal() {
     f: goal?.target_body_fat != null ? String(goal.target_body_fat) : "",
     m: goalMuscleKg(goal, body.weight) != null ? String(goalMuscleKg(goal, body.weight)) : "",
     d: goal?.target_date || "",
+    s: "",   // start date, once you pick one yourself
   });
   const [draft, setDraft] = useState(fromGoal);
   const [mode, setMode] = useState("date");
@@ -37,27 +38,40 @@ export default function Goal() {
   const set = (k) => (e) => setDraft((d) => ({ ...d, [k]: e.target.value }));
   const draftGoal = useMemo(() => ({
     target_weight: num(draft.w), target_body_fat: num(draft.f), target_muscle_kg: num(draft.m),
-    target_date: mode === "date" ? draft.d || null : null, start_date: goal?.start_date,
-  }), [draft, mode, goal?.start_date]);
+    target_date: mode === "date" ? draft.d || null : null,
+  }), [draft, mode]);
   const feas = feasibility({ goal: { ...draftGoal, target_date: draftGoal.target_date || "2999-01-01" }, body, profile });
   const feasDated = draftGoal.target_date ? feasibility({ goal: draftGoal, body, profile }) : null;
   const fit = consistency({ goal: draftGoal, body });
   const hasTarget = draftGoal.target_weight != null || draftGoal.target_body_fat != null || draftGoal.target_muscle_kg != null;
   const earliest = feas?.earliest;
 
+  // A changed goal is a new goal: it starts today unless you pick another day, and
+  // readings from before its start no longer count. An untouched one keeps its start.
+  const today0 = localISO(), oldStart = goalStartDate(goal);
+  const was = fromGoal();
+  const changed = !goal || ["w", "f", "m"].some((k) => num(draft[k]) !== num(was[k])) || (mode === "auto" ? earliest : draft.d) !== was.d;
+  const start = draft.s || (changed ? today0 : oldStart || today0);
+  const fresh = start !== (oldStart || today0);
+  const from = useMemo(() => {
+    if (!fresh) return "";
+    const tr = goalTracks({ goal: { ...draftGoal, start_date: start, created_at: today0 }, weights: data.weights, scans: data.inbody });
+    return [["mWeight", tr.weight, ` ${t("kg")}`], ["mFat", tr.bodyFat, "%"], ["mMuscleShort", tr.muscle, ` ${t("kg")}`]].filter(([, x]) => x.start != null).map(([k, x, u]) => `${t(k)} ${fmtNum(x.start, 1)}${u}`).join(" · ");
+  }, [fresh, start, today0, draftGoal, data.weights, data.inbody, t]);
+
   const save = async () => {
     setErr("");
     if (!hasTarget) { setErr(t("goalNeedOne")); return; }
     const date = mode === "auto" ? earliest : draft.d;
     if (!date || date <= localISO()) { setErr(t("goalNeedDate")); return; }
+    if (start > localISO()) { setErr(t("goalStartLate")); return; }
     setSaving(true);
     const dir = goalDirection({ ...draftGoal, target_date: date }, body);
-    const keepStart = goal?.start_date && goal?.target_date && goal.target_date >= localISO();
     const tw = draftGoal.target_weight, tm = draftGoal.target_muscle_kg;
     const { error } = await sb.insert("goals", {
       user_id: user.id,
       goal_type: dir === "lose" ? "cut" : dir === "gain" ? "build" : "recomp",
-      start_date: keepStart ? goal.start_date : localISO(),
+      start_date: start,
       target_date: date,
       target_weight: tw,
       target_body_fat: draftGoal.target_body_fat,
@@ -108,15 +122,21 @@ export default function Goal() {
           <Field label={t("tFat")} hint={body.bodyFat != null ? t("nowV", { v: `${fmtNum(body.bodyFat, 1)}%` }) : null}>
             <input className="input" inputMode="decimal" value={draft.f} onChange={set("f")} placeholder="18.5" />
           </Field>
-          <Field label={t("tMuscle")} hint={body.muscleKg != null ? t("nowV", { v: fmtNum(body.muscleKg, 1) }) : null}>
+          <Field label={t("tMuscle")} span={mode === "date"} hint={body.muscleKg != null ? t("nowV", { v: fmtNum(body.muscleKg, 1) }) : null}>
             <input className="input" inputMode="decimal" value={draft.m} onChange={set("m")} placeholder="65" />
           </Field>
-          {mode === "date" && (
-            <Field label={t("tDate")}>
-              <input className="input" type="date" value={draft.d} min={localISO()} onChange={set("d")} />
-            </Field>
-          )}
+          <Field label={t("tStart")}><DateInput value={start} max={today0} onChange={set("s")} /></Field>
+          {mode === "date" && <Field label={t("tDate")}><DateInput value={draft.d} min={today0} onChange={set("d")} /></Field>}
         </div>
+        {fresh && (
+          <div className="note plain" style={{ flexDirection: "column" }}>
+            <span><strong>{t("startFresh", { date: fmtDate(start, lang) })}</strong> {from && t("startFrom", { list: from })} {goal && t("startOld")}</span>
+            <div className="chips">
+              {goal && oldStart && <button type="button" className="chip sm" onClick={() => setDraft((d) => ({ ...d, s: oldStart }))}>{t("startKeep", { date: fmtDate(oldStart, lang) })}</button>}
+              {start !== today0 && <button type="button" className="chip sm" onClick={() => setDraft((d) => ({ ...d, s: today0 }))}>{t("startToday")}</button>}
+            </div>
+          </div>
+        )}
         {fit && (fit.ok ? (
           <Note><strong>{t("fitTitle")}</strong> {t("fitText", { w: fmtNum(draftGoal.target_weight, 1), f: fmtNum(draftGoal.target_body_fat, 1), ffm: fmtNum(fit.ffm, 1), m: fmtNum(fit.expected, 1), tm: fmtNum(draftGoal.target_muscle_kg, 1) })}</Note>
         ) : (

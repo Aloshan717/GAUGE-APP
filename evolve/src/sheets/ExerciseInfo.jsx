@@ -4,7 +4,7 @@ import React from "react";
 import { useApp } from "../ctx.js";
 import { Photo, MuscleMap, Spark, Icon } from "../ui.jsx";
 import { BY_ID, GROUPS, MUSCLE_NAMES } from "../lib/exercises.js";
-import { hasMove, NEAR } from "../lib/moves.js";
+import { hasMove, nearKey } from "../lib/moves.js";
 import { musclesOf, customMuscles, muscleNames, mainView } from "../lib/muscles.js";
 import { liftHistory, customMatch, setsText } from "../lib/train.js";
 import { findMine } from "../lib/myex.js";
@@ -44,7 +44,7 @@ export default function ExerciseInfo({ ctx }) {
       {hasMove(ex) ? (
         <div className="col" style={{ gap: 4 }}>
           <Photo ex={ex} big move />
-          {NEAR.has(ex.id) && <span className="small muted center">{t("exNear")}</span>}
+          {nearKey(ex) && <span className="small muted center">{t(nearKey(ex))}</span>}
         </div>
       ) : ex?.img && (
         <div className="grid2">

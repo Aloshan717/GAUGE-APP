@@ -43,14 +43,10 @@ function Chart({ tr, k, unit }) {
   const rtl = lang === "ar";
   const W = 350, H = 196, L = 30, R = 6, T = 26, B = 22;
   const field = tr.field;
-  // The readings since the goal began (the starting reading may sit a few days before it).
+  // The readings since the goal began. The one it starts from may be a few days
+  // older; it is drawn on the start date, so the chart begins with the goal.
   const startT = tr.startDate ? ms(tr.startDate) : null;
-  const all = (tr.points || []).map((p) => ({ t: ms(p.date), v: coerceNumber(p[field]), date: p.date, scan: k !== "weight" || p.source === "scan" })).filter((p) => p.v != null);
-  let pts = startT != null ? all.filter((p) => p.t >= startT - 14 * DAY) : all;
-  if (startT != null && pts.length) {
-    const firstIn = pts.findIndex((p) => p.t >= startT);
-    pts = pts.slice(firstIn === -1 ? Math.max(0, pts.length - 1) : Math.max(0, firstIn - 1));   // keep the one reading right before the start
-  }
+  let pts = (tr.points || []).map((p) => ({ t: Math.max(ms(p.date), startT ?? 0), v: coerceNumber(p[field]), date: p.date, scan: k !== "weight" || p.source === "scan" })).filter((p) => p.v != null);
   // The last InBody scan before today's reading, for the little note on the weight chart.
   const scan = k === "weight" ? [...pts].reverse().find((q, i) => i > 0 && q.scan) : null;
   // One dot a week (the week's last reading) so daily weigh-ins don't pile up; the latest always shows.
@@ -110,7 +106,7 @@ function Chart({ tr, k, unit }) {
         {scan && (
           <g>
             <line x1={x(scan.t) - 2} y1={y(scan.v) + (down ? 6 : -6)} x2={x(scan.t) - 14} y2={y(scan.v) + (down ? 26 : -26)} stroke="var(--sub)" strokeWidth="0.8" />
-            <text x={x(scan.t) - 16} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
+            <text x={Math.max(x(scan.t) - 16, L + 52)} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
           </g>
         )}
         {/* The goal: a flag where the plan ends */}
@@ -179,7 +175,7 @@ export default function GoalProgress() {
               <span className="gp-l">{t(SHORT[k])}</span>
               <span className="gp-v"><span className="gp-n">{x?.curr != null ? fmtNum(x.curr, 1) : "—"}</span> <span className="gp-u">{unitOf(k)}</span></span>
               <span className="gp-ch" title={ch ? fmtDate(ch.date, lang) : undefined}>
-                {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? "—" : t("noReading")}
+                {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? t("gcFirst") : t("noReading")}
               </span>
               <span className="gp-bar">
                 <span className="fill" style={{ width: `${p ? Math.round(p.progress) : 0}%`, background: sColor }} />

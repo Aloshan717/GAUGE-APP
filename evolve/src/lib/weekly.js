@@ -112,11 +112,11 @@ export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
     const unit = key === "bodyFat" ? "%" : "kg";
     if (tr.curr == null) { rows.push({ key, unit, target: tr.target, status: "nodata" }); continue; }
     const left = +(tr.target - tr.curr).toFixed(2);
-    const a = arrival(tr, end);
+    const a = arrival({ ...tr, points: tr.history }, end);   // the report reads your real trend, whenever the goal began
     const need = daysLeft > 0 ? +((left / daysLeft) * 7).toFixed(2) : null;
     const pace = a && !a.reached && a.perWeek != null ? +a.perWeek.toFixed(2) : null;
     // The change across these two weeks: the last reading before them vs the last one in them.
-    const pts = tr.points;
+    const pts = tr.history;
     const last = pts[pts.length - 1];
     const before = [...pts].reverse().find((p) => p.date < period.from && p.date >= addDays(period.from, -28));
     const change = before && last && last.date >= period.from ? +(coerceNumber(last[tr.field]) - coerceNumber(before[tr.field])).toFixed(1) : null;

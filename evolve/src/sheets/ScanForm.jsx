@@ -1,7 +1,7 @@
 // InBody scan: photo/PDF read by /api/scan, checked by you, then saved. Or typed in.
 import React, { useRef, useState } from "react";
 import { useApp } from "../ctx.js";
-import { Field, Icon, Note } from "../ui.jsx";
+import { Field, Icon, Note, DateInput } from "../ui.jsx";
 import { sb, auth } from "../lib/api.js";
 import { prepareScanFile } from "../lib/scanClient.js";
 import { parseScanReading, musclePercent, coerceNumber } from "../lib/core.js";
@@ -73,7 +73,7 @@ export default function ScanForm() {
       <>
         {fromRead && <Note>{t("readOk")}</Note>}
         <div className="grid2">
-          <Field label={t("scanDate")}><input className="input" type="date" value={form.date} max={localISO()} onChange={set("date")} /></Field>
+          <Field label={t("scanDate")}><DateInput value={form.date} max={localISO()} onChange={set("date")} /></Field>
           <Field label={t("scanWeight")}><input className="input" inputMode="decimal" value={form.weight} onChange={set("weight")} placeholder="85.1" /></Field>
           <Field label={t("scanFat")}><input className="input" inputMode="decimal" value={form.body_fat} onChange={set("body_fat")} placeholder="20.6" /></Field>
           <Field label={t("scanMuscle")} hint={t("scanMuscleHint")}><input className="input" inputMode="decimal" value={form.muscle_kg} onChange={set("muscle_kg")} placeholder="64.0" /></Field>

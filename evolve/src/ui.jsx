@@ -256,6 +256,12 @@ export function Field({ label, hint, hintFrom, children, span }) {
   );
 }
 
+// A date box. The frame belongs to the wrapper: iPhone gives its own date control a
+// width and height of its own, which used to stick out of the card.
+export function DateInput({ className = "", ...props }) {
+  return <span className={`input date ${className}`}><input type="date" {...props} /></span>;
+}
+
 export function Note({ kind = "", icon = "check", children }) {
   const color = kind === "warn" ? "var(--warn)" : kind === "bad" ? "var(--bad)" : kind === "plain" ? "var(--muted)" : "var(--accent)";
   return <div className={`note ${kind}`}><Icon name={icon} size={16} stroke={2.2} color={color} /><span>{children}</span></div>;

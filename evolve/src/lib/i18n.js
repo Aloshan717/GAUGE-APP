@@ -52,7 +52,7 @@ export const STR = {
     balTitle: "Daily balance", logFood: "Log food", kcalLeftLbl: "kcal left", kcalOverLbl: "kcal over", kcalTodayLbl: "kcal today", proLeftLine: "{n} g left", proOverLine: "{n} g over",
     progressTitle: "Progress",
     gcActual: "Actual", gcPlan: "Plan", gcPlanToday: "Plan today",
-    gcSinceLast: "since last", gcStartLbl: "Start", gcGoalLbl: "Goal", stSlight: "A little behind", stEarly: "Too early", gsOk: "On track", mMuscleShort: "Muscle", editGoal: "Edit your goal",
+    gcSinceLast: "since last", gcFirst: "Starting point", gcStartLbl: "Start", gcGoalLbl: "Goal", stSlight: "A little behind", stEarly: "Too early", gsOk: "On track", mMuscleShort: "Muscle", editGoal: "Edit your goal",
     calLabel: "Calories", proLabel: "Protein", left: "{n} {u} left", over: "{n} {u} over", reachedFuel: "Target reached",
     eatenOf: "Eaten {n} of {t} {u}", vsLast: "vs {date}", vsPrevReading: "vs your previous reading", legendActual: "Actual", legendPlanned: "Planned by today", chartWeighIn: "Weigh-in", chartTap: "Tap a point for its date and value",
 
@@ -268,8 +268,12 @@ export const STR = {
 
     // Goal
     goalSub: "Targets, timeline and daily plan", goalTitle: "Goal", modeDate: "I pick the date", modeAuto: "Give me the date", yourTargets: "Your targets",
-    tWeight: "Weight (kg)", tFat: "Body fat (%)", tMuscle: "Muscle Mass (kg)", tDate: "Target date", nowV: "Now {v}", saveGoal: "Save goal", goalSaved: "Goal saved",
-    goalNeedOne: "Add at least one target.", goalNeedDate: "Pick a target date in the future.",
+    tWeight: "Weight (kg)", tFat: "Body fat (%)", tMuscle: "Muscle Mass (kg)", tDate: "Target date", tStart: "Start date", nowV: "Now {v}", saveGoal: "Save goal", goalSaved: "Goal saved",
+    goalNeedOne: "Add at least one target.", goalNeedDate: "Pick a target date in the future.", goalStartLate: "The start date can't be after today.",
+    startFresh: "Counting from {date}.", startFrom: "Starting point: {list}.", startOld: "Older readings stay saved in Body, but don't count toward this goal.",
+    startKeep: "Keep {date}", startToday: "Start today",
+    nearDb: "The same movement with a dumbbell", nearCable: "The same movement on the cable", nearBench: "The same shoulder-blade squeeze with dumbbells, chest on a bench",
+    nearBar: "The same shoulder-blade movement, hanging from a bar", nearLandmine: "The closest movement: a squat leaning into the bar", nearBall: "The same knee pull, on a ball",
     fitTitle: "Your targets fit together.", fitText: "{w} kg at {f}% leaves {ffm} kg fat-free — about {m} kg Muscle Mass. Your {tm} kg matches.",
     misfitTitle: "These targets don't quite fit.", misfitText: "{w} kg at {f}% leaves about {m} kg of Muscle Mass, not {tm} kg. Change one of them:",
     useV: "Use {v}",
@@ -409,7 +413,7 @@ export const STR = {
     balTitle: "ميزان اليوم", logFood: "سجّل أكل", kcalLeftLbl: "سعرة باقية", kcalOverLbl: "سعرة زيادة", kcalTodayLbl: "سعرة اليوم", proLeftLine: "باقي {n} جم", proOverLine: "زيادة {n} جم",
     progressTitle: "مقدار التقدم",
     gcActual: "الفعلي", gcPlan: "الخطة", gcPlanToday: "مكان الخطة اليوم",
-    gcSinceLast: "من آخر قياس", gcStartLbl: "البداية", gcGoalLbl: "الهدف", stSlight: "متأخر قليلاً", stEarly: "بدري نحكم", gsOk: "على الخطة", mMuscleShort: "العضل", editGoal: "عدّل هدفك",
+    gcSinceLast: "من آخر قياس", gcFirst: "نقطة البداية", gcStartLbl: "البداية", gcGoalLbl: "الهدف", stSlight: "متأخر قليلاً", stEarly: "بدري نحكم", gsOk: "على الخطة", mMuscleShort: "العضل", editGoal: "عدّل هدفك",
     calLabel: "السعرات", proLabel: "البروتين", left: "باقي {n} {u}", over: "زيادة {n} {u}", reachedFuel: "وصلت الهدف",
     eatenOf: "أكلت {n} من {t} {u}", vsLast: "عن {date}", vsPrevReading: "عن قراءتك السابقة", legendActual: "الفعلي", legendPlanned: "المخطط لليوم", chartWeighIn: "ميزان", chartTap: "اضغط على أي نقطة تشوف تاريخها وقيمتها",
 
@@ -613,8 +617,12 @@ export const STR = {
     fromScan: "من السكان", muscleShort: "عضل", fatShort: "دهون",
 
     goalSub: "الأهداف والمدة والخطة اليومية", goalTitle: "الهدف", modeDate: "أنا أحدد التاريخ", modeAuto: "احسب لي التاريخ", yourTargets: "أهدافك",
-    tWeight: "الوزن (كجم)", tFat: "نسبة الدهون (%)", tMuscle: "الكتلة العضلية (كجم)", tDate: "تاريخ الهدف", nowV: "الحين {v}", saveGoal: "احفظ الهدف", goalSaved: "انحفظ الهدف",
-    goalNeedOne: "أضف هدف واحد على الأقل.", goalNeedDate: "اختر تاريخ هدف بالمستقبل.",
+    tWeight: "الوزن (كجم)", tFat: "نسبة الدهون (%)", tMuscle: "الكتلة العضلية (كجم)", tDate: "تاريخ الهدف", tStart: "تاريخ البداية", nowV: "الحين {v}", saveGoal: "احفظ الهدف", goalSaved: "انحفظ الهدف",
+    goalNeedOne: "أضف هدف واحد على الأقل.", goalNeedDate: "اختر تاريخ هدف بالمستقبل.", goalStartLate: "تاريخ البداية ما يصير بعد اليوم.",
+    startFresh: "الحساب يبدأ من {date}.", startFrom: "نقطة البداية: {list}.", startOld: "القراءات الأقدم تبقى محفوظة في صفحة الجسم، بس ما تدخل في هذا الهدف.",
+    startKeep: "خلّها {date}", startToday: "ابدأ من اليوم",
+    nearDb: "نفس الحركة بالدمبل", nearCable: "نفس الحركة على الكيبل", nearBench: "نفس ضمّة لوحي الكتف بالدمبل والصدر على البنش",
+    nearBar: "نفس حركة لوحي الكتف والجسم معلّق على البار", nearLandmine: "أقرب حركة: سكوات بميلان على البار", nearBall: "نفس سحبة الركب على الكرة",
     fitTitle: "أهدافك متناسقة.", fitText: "{w} كجم بدهون {f}% يعني {ffm} كجم بدون دهون — تقريباً {m} كجم كتلة عضلية. هدفك {tm} كجم مناسب.",
     misfitTitle: "الأهداف هذي ما تركب مع بعض.", misfitText: "{w} كجم بدهون {f}% يعطيك تقريباً {m} كجم كتلة عضلية، مو {tm} كجم. غيّر وحدة منها:",
     useV: "استخدم {v}",

@@ -7,7 +7,7 @@ import {
   tokenExpiry, tokenNeedsRefresh, isJwtError, isFatalRefreshFailure,
   EMPTY_DATA, mergeLoadedData, parseCachedData,
   SESSION_MUSCLES, WORKOUT_MUSCLES, workoutMuscleTabs,
-  proteinRange, directionFor, goalStartDate, baselineAt, composition,
+  proteinRange, directionFor, goalStartDate, baselineAt, startReading, composition,
   weightTrend, coachAnalysis, averageDayBurn, RATE_BANDS, SOURCES,
   parseScanReading, musclePercent, scanHttpError, fitWithin,
   ewmaTrend, filterRange, weightDirection, weekStrip,
@@ -662,6 +662,32 @@ test("muscleKind: tells total Muscle Mass from Skeletal Muscle Mass", () => {
   assert.equal(muscleKind({ weight: 80 }), null);
 });
 
+test("goalTracks: a new goal leaves out everything from before its start", () => {
+  const scans = [
+    { date: "2026-10-05", weight: 85.2, body_fat: 20.7, muscle_kg: 64 }, { date: "2026-11-20", weight: 84.4, body_fat: 20.1, muscle_kg: 63.6 },
+    { date: "2026-12-18", weight: 83.8, body_fat: 19.9, muscle_kg: 63.7 },
+  ].map((s) => ({ ...s, smm_kg: s.muscle_kg }));
+  const weights = [{ date: "2026-12-10", weight: 84 }, { date: "2026-12-21", weight: 83.7 }];
+  const goal = { start_date: "2026-12-22", created_at: "2026-12-22T08:00:00Z", target_date: "2027-03-20", target_weight: 82.4, target_body_fat: 18 };
+  const now = new Date("2026-12-22T12:00:00Z").getTime();
+  const t = goalTracks({ goal, weights, scans, now });
+  assert.equal(t.weight.start, 83.7); assert.equal(t.bodyFat.start, 19.9);
+  assert.equal(t.weight.points.length, 1); assert.equal(t.weight.prev, null); assert.equal(t.weight.pace.progress, 0); assert.equal(t.weight.pace.status, "Just started");
+  assert.equal(t.weight.history.length, 5);   // the report still sees every reading
+  // A scan a few days later is progress, not a new starting point.
+  const later = goalTracks({ goal, weights, scans: [...scans, { date: "2027-01-04", weight: 83, body_fat: 19.4, smm_kg: 63.8 }], now: new Date("2027-01-04T12:00:00Z").getTime() });
+  assert.equal(later.bodyFat.start, 19.9); assert.equal(later.bodyFat.prev, 19.9); assert.ok(later.bodyFat.pace.progress > 20);
+  // An earlier start date brings its own readings back.
+  const back = goalTracks({ goal: { ...goal, start_date: "2026-11-20" }, weights, scans, now });
+  assert.equal(back.bodyFat.start, 20.1); assert.equal(back.bodyFat.points.length, 2);
+});
+test("startReading: a stale reading never stands in for the start", () => {
+  const goal = { start_date: "2026-12-22", created_at: "2026-12-22T08:00:00Z" };
+  assert.equal(startReading([{ date: "2026-10-01", weight: 90 }, { date: "2026-12-29", weight: 84 }], "weight", goal).value, 84);
+  assert.equal(startReading([{ date: "2026-12-12", weight: 85 }, { date: "2026-12-24", weight: 84 }], "weight", goal).value, 84);   // within three days of the start
+  assert.equal(startReading([], "weight", goal), null);
+  assert.equal(startReading([{ date: "2026-10-01", weight: 90 }], "weight", null).value, 90);
+});
 test("goalTracks: never compares Muscle Mass with older Skeletal Muscle readings (the 64 kg case)", () => {
   const scans = [
     { date: "2026-08-01", weight: 87.0, body_fat: 22.4, muscle_mass: 50.1 },

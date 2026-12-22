@@ -155,7 +155,7 @@ h1, h2, h3 { margin: 0; }
 .seg button[aria-selected="true"] { background: var(--accent-fill); color: var(--ink); }
 
 /* ── Forms ─────────────────────────────────────────────── */
-.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.field { min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .field .hint { font-size: 11px; font-weight: 600; color: var(--muted); }
 .field .hint.from { color: var(--accent-text); }
 .input {
@@ -164,6 +164,12 @@ h1, h2, h3 { margin: 0; }
 }
 .input:focus { border-color: var(--accent); outline: none; }
 select.input { appearance: none; }
+.input.date { display: flex; align-items: center; min-width: 0; padding: 0; overflow: hidden; }
+.input.date input { -webkit-appearance: none; appearance: none; flex: 1 1 0; width: 100%; min-width: 0; min-height: 46px; margin: 0; padding: 0 14px; border: none; outline: none; background: none; color: inherit; font: inherit; text-align: start; }
+.input.date input::-webkit-date-and-time-value { margin: 0; text-align: start; }
+.input.date.sm { min-height: 40px; padding: 0; text-align: start; }
+.input.date.sm input { min-height: 38px; }
+.input.date:focus-within { border-color: var(--accent); }
 .input.sm { min-height: 40px; font-size: 16px; padding: 0 8px; text-align: center; }   /* 16px+: iPhone zooms the page into smaller fields */
 .err { color: var(--bad); font-size: 13px; line-height: 1.45; }
 .okmsg { color: var(--accent-text); font-size: 13px; line-height: 1.45; }

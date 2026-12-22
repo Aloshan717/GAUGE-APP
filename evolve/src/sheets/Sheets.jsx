@@ -1,7 +1,7 @@
 // Bottom sheets: log menu and the small forms. One open at a time.
 import React, { useState } from "react";
 import { useApp } from "../ctx.js";
-import { Sheet, Field, Seg, Chips, Icon, Note } from "../ui.jsx";
+import { Sheet, Field, Seg, Chips, Icon, Note, DateInput } from "../ui.jsx";
 import { sb } from "../lib/api.js";
 import { fmtDate, fmtNum } from "../lib/i18n.js";
 import { coerceNumber } from "../lib/core.js";
@@ -27,7 +27,7 @@ function DayPicker({ value, onChange }) {
     <div className="grid2" style={{ gridTemplateColumns: "auto auto minmax(0,1fr)", alignItems: "center" }}>
       <button type="button" className="chip sm" aria-pressed={value === today} onClick={() => onChange(today)}>{t("today")}</button>
       <button type="button" className="chip sm" aria-pressed={value === yest} onClick={() => onChange(yest)}>{t("yesterday")}</button>
-      <input className="input" type="date" value={value} max={today} onChange={(e) => onChange(e.target.value || today)} aria-label={t("date")} style={{ minHeight: 40 }} />
+      <DateInput className="sm" value={value} max={today} onChange={(e) => onChange(e.target.value || today)} aria-label={t("date")} />
     </div>
   );
 }

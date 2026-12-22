@@ -653,10 +653,27 @@ export function baselineAt(series, field, date) {
   return best;
 }
 
+// The reading a goal starts from: the one closest to its start date. Once a goal
+// has a recent one (up to two weeks old), a scan taken days later does not replace
+// it — that would wipe the progress made in between.
+export function startReading(series, field, goal) {
+  const start = goalStartDate(goal);
+  const near = baselineAt(series, field, start);
+  if (!near || !start) return near;
+  const saved = normalizeDate(goal?.created_at);
+  const until = saved && saved > start ? saved : start;
+  const gap = (p) => Math.abs(dayMs(p.date) - dayMs(start)) / DAY_MS;
+  if (near.date <= until || gap(near) <= 3) return near;
+  const before = baselineAt(series.filter((p) => normalizeDate(p?.date) <= until), field, start);
+  return before && gap(before) <= 14 ? before : near;
+}
+
 // ─── GOAL PROGRESS (one source for every screen) ────────────────────────────
 // Weight, body fat and Muscle Mass progress against the goal. Today's rings and
 // pace bars and the InBody tab all read this, so they can never disagree.
-// - Start value: the reading closest to the goal's start date.
+// - Start value: the reading closest to the goal's start date (see startReading).
+// - `points` holds that reading and the ones after it: nothing from before the goal
+//   counts. `history` holds every reading, for the two-week report.
 // - Pace clock starts at the goal start, or at that first reading if it came later.
 // - Progress is judged at the date of the latest reading (see computePace).
 // - The Muscle Mass target is converted with the same weight everywhere.
@@ -677,16 +694,18 @@ export function goalTracks({ goal, weights, scans, now = Date.now() }) {
       otherKind = pts.length - same.length;
       pts = same;
     }
+    const base = startReading(pts, field, goal);
+    const history = pts;
+    if (base && goalStart) pts = pts.filter((p) => normalizeDate(p.date) >= base.date);
     const last = pts[pts.length - 1], prev = pts[pts.length - 2];
     const curr = last ? coerceNumber(last[field]) : null;
-    const base = baselineAt(pts, field, goalStart);
     const dir = typeof direction === "function" ? direction(base?.value) : direction;
     const startDate = base && goalStart && base.date > goalStart ? base.date : goalStart;
     const pace = curr != null && target != null && goal?.target_date
       ? computePace({ curr, start: base?.value, target, startDate, targetDate: goal.target_date, goodDirection: dir, currDate: last.date, now })
       : null;
     return {
-      key, label, unit, field, points: pts, otherKind, curr, currDate: last?.date || null,
+      key, label, unit, field, points: pts, history, otherKind, curr, currDate: last?.date || null,
       prev: prev ? coerceNumber(prev[field]) : null,
       start: base?.value ?? null, startDate, target, targetDate: goal?.target_date || null, direction: dir, pace,
     };

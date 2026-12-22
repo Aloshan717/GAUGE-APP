@@ -20,7 +20,7 @@ import { pdfBytes } from "../src/lib/pdf.js";
 import { sculpt, partNames, partFor, sceneFor, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { MOVES, NEAR, moveSrc } from "../src/lib/moves.js";
+import { MOVES, NEAR, nearKey, moveSrc } from "../src/lib/moves.js";
 import { join } from "node:path";
 
 let passed = 0, failed = 0;
@@ -503,6 +503,11 @@ test("moving clips: every one points at a real exercise and its files exist in b
 });
 test("moving clips: 'a similar machine' is only for machines with no photo", () => {
   for (const id of NEAR) assert.ok(MOVES[id] && !BY_ID[id].img && BY_ID[id].equip.includes("machine"), id);
+});
+test("every exercise shows something: a clip or a photo", () => {
+  assert.deepEqual(EXERCISES.filter((e) => !MOVES[e.id] && !e.img).map((e) => e.id), []);
+  for (const id of NEAR) for (const lang of ["en", "ar"]) assert.ok(STR[lang][nearKey(BY_ID[id])], `${id} ${lang}`);
+  assert.equal(nearKey(BY_ID.bench_press), null);
 });
 test("moving clips: address by theme, still for lists, nothing when there is no clip", () => {
   assert.match(moveSrc(BY_ID.bench_press, "dark"), /^\/moves\/dark\/barbell-bench-press\.webp\?v=\d+$/);
