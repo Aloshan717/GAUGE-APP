@@ -169,8 +169,8 @@ function Readings({ onStart }) {
   const { t, lang, rtl, data, derived, openSheet } = useApp();
   const { tracks } = derived;
   const [all, setAll] = useState(false);
-  const { counted, before } = useMemo(() => goalReadings(dayReadings(data.weights, data.inbody), tracks, movedFrom(data.goals, data.goal, data.inbody)),
-    [data.weights, data.inbody, data.goals, data.goal, tracks]);
+  const { counted, before } = useMemo(() => goalReadings(dayReadings(data.mine.weights, data.mine.inbody), tracks, movedFrom(data.goals, data.goal, data.mine.inbody)),
+    [data.mine, data.goals, data.goal, tracks]);
   if (!counted.length) return null;
   const few = all || counted.length <= 6, shown = few ? counted : counted.filter((r, i) => i < 3 || r.start);
   const row = (r, old) => (
@@ -196,7 +196,7 @@ function Readings({ onStart }) {
 }
 
 export default function GoalProgress({ onStart }) {
-  const { t, lang, data, derived } = useApp();
+  const { t, lang, data, derived, openSheet } = useApp();
   const { tracks } = derived;
   const [tab, setTab] = useState("weight");
   const goal = data.goal;
@@ -207,11 +207,12 @@ export default function GoalProgress({ onStart }) {
   }, [tracks, goal, lang, t]);
 
   if (!goal) return null;
-  const tr = tracks[tab];
+  const tr = tracks[tab], none = KEYS.every((k) => tracks[k]?.curr == null);
   return (
     <section className="gp">
       {summary && <p className="gp-sum">{summary}</p>}
-      <div className="gp-tabs" role="tablist">
+      {none && <button type="button" className="btn primary" style={{ marginBottom: 18 }} onClick={() => openSheet(tracks.bodyFat?.target != null || tracks.muscle?.target != null ? "scan" : "weigh")}><Icon name="plus" size={18} stroke={2.4} />{t("gcAdd")}</button>}
+      {!none && <><div className="gp-tabs" role="tablist">
         {KEYS.map((k) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t(SHORT[k])}</button>
         ))}
@@ -221,7 +222,7 @@ export default function GoalProgress({ onStart }) {
         <span><i className="l-act" />{t("gcActual")}</span>
         <span><i className="l-plan" />{t("gcPlan")}</span>
         {KEYS.some((k) => judged(tracks[k])) && <span><i className="l-now" />{t("gcPlanToday")}</span>}
-      </div>
+      </div></>}
       <div className="gp-cols">
         {KEYS.map((k) => {
           const x = tracks[k], ch = sinceLast(x), p = x?.pace;

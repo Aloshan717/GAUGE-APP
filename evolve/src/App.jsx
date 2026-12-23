@@ -4,7 +4,7 @@ import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
 import { fmtDate, makeT } from "./lib/i18n.js";
-import { countOnce, countsFrom, goalStartDate, goalTracks, goalsToDelete, newestGoal } from "./lib/core.js";
+import { bornAt, countOnce, countsFrom, goalStartDate, goalTime, goalTracks, goalsToDelete, lastSaved, newestGoal, newGoalTime, savedSince, startsEmpty } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { Icon, Logo } from "./ui.jsx";
@@ -17,9 +17,10 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.23.0";
+export const VERSION = "1.23.1";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
+const bornKey = (uid) => `evolve_goalborn_${uid}`;
 const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, goals: [], days: [], profile: null, plan: null, planRow: null };
 
 function initialLang() {
@@ -59,7 +60,11 @@ export default function App() {
     const u = store.json("evolve_user");
     return (u && store.json(`evolve_cache_${u.id}`)) || EMPTY;
   });
-  const data = useMemo(() => ({ ...rows, ...countOnce(rows.weights, rows.inbody) }), [rows]);   // what every screen reads
+  // What every screen reads. `mine`: the readings the goal in use counts (a new one starts empty).
+  const data = useMemo(() => {
+    const d = { ...rows, ...countOnce(rows.weights, rows.inbody) }, born = bornAt(rows.goals, rows.goal, store.json(bornKey(store.json("evolve_user")?.id)));
+    return { ...d, mine: { weights: savedSince(d.weights, born), inbody: savedSince(d.inbody, born) } };
+  }, [rows]);
   const [tab, setTabRaw] = useState("home");
   // A page with something unsaved puts a function here; it gets to ask before you leave.
   const leaveRef = useRef(null);
@@ -223,21 +228,29 @@ export default function App() {
   }, [t, lang]);
 
   // Save a goal and put it to use: shown at once, then read back from the server to
-  // be sure it is the one in use everywhere. { error } says why when it isn't. `alone`: a new
-  // goal, which deletes the one before it (`old` says whether that worked, see clearOldGoals).
+  // be sure it is the one in use everywhere. { error } says why when it isn't. `at` (see
+  // newGoalAt): a new goal, which starts empty and deletes the one before it (`old` says
+  // whether that worked, see clearOldGoals).
   const lastGoalAt = Date.parse(data.goal?.created_at || "") || 0;
-  const saveGoal = useCallback(async (row, { alone = false } = {}) => {
-    const at = new Date(Math.max(Date.now(), lastGoalAt + 1000)).toISOString();   // always after the goal it replaces
-    const r = await sb.insert("goals", { ...row, user_id: ownerRef.current, created_at: at }, { optional: ["created_at", "target_muscle_kg", "start_date", "goal_type"], quiet: true });
+  const saveGoal = useCallback(async (row, { at } = {}) => {
+    const uid = ownerRef.current;
+    const r = await sb.insert("goals", { ...row, user_id: uid, created_at: at || goalTime(lastGoalAt) },   // always after the goal it replaces
+      { optional: ["created_at", "target_muscle_kg", "start_date", "goal_type"], quiet: true });
     if (r.error) return { error: r.error === "setup" ? t("goalNotKept") : r.error };
+    if (at && r.data?.id != null && !startsEmpty(r.data)) store.setJson(bornKey(uid), { id: r.data.id, at: Math.min(Date.parse(r.data.created_at || "") || Infinity, Date.parse(at)) - 3000 });
     loadRef.current.shown = ++loadRef.current.n;   // a load already under way still carries the old goal
     if (r.data?.id != null) setData((d) => ({ ...d, goal: r.data }));
     const inUse = await refresh();
     if (r.data?.id != null && inUse !== undefined && inUse?.id !== r.data.id) return { error: t("goalNotKept") };
-    if (!alone || r.data?.id == null) return { error: null, old: "kept" };
-    store.set(dropKey(ownerRef.current), String(r.data.id));
+    if (!at || r.data?.id == null) return { error: null, old: "kept" };
+    store.set(dropKey(uid), String(r.data.id));
     return { error: null, old: await clearOldGoals() };
   }, [lastGoalAt, refresh, clearOldGoals, t]);
+  // When a reading and a new goal are saved: after everything that is already here, also when
+  // the phone's clock is behind. The goal counts readings by it.
+  const lastAt = useMemo(() => Math.max(lastGoalAt, lastSaved(rows.weights, rows.inbody)), [lastGoalAt, rows]);
+  const readingAt = useCallback(() => ({ created_at: new Date(Math.max(Date.now(), lastAt + 1000)).toISOString() }), [lastAt]);
+  const newGoalAt = useCallback(() => newGoalTime(lastAt), [lastAt]);
 
   // Saved offline (no signal at the gym): send it as soon as we're online again.
   const [pending, setPending] = useState(() => queued(store.json("evolve_user")?.id).length);
@@ -295,7 +308,7 @@ export default function App() {
   const derived = useMemo(() => {
     const now = Date.now();
     const body = currentBody({ weights: data.weights, scans: data.inbody });
-    const tracks = goalTracks({ goal: data.goal, weights: data.weights, scans: data.inbody, now });
+    const tracks = goalTracks({ goal: data.goal, weights: data.mine.weights, scans: data.mine.inbody, now });
     const maint = maintenance({ profile: data.profile || {}, body, days: data.days, sessions: data.sessions, weights: data.weights, scans: data.inbody, now });
     const auto = dailyTargets({ goal: data.goal, body, maint, profile: data.profile || {}, now });
     const gk = goalKey(data.goal);
@@ -323,7 +336,7 @@ export default function App() {
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const ctx = {
-    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, saveProfile, setupMissing,
+    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, newGoalAt, readingAt, saveProfile, setupMissing,
     tab, setTab, leaveRef, openSheet, closeSheet, sheet, toast, savedReading, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };

@@ -366,7 +366,8 @@ export function coachTips({ goal, body, targets, tracks, days, weights, scans, n
   const dir = targets?.direction;
   const trend = weightTrend(mergeWeightSeries(weights, scans), now, 21);
   const step = (gapKgWeek) => clamp(round((Math.abs(gapKgWeek) * KCAL_PER_KG) / 7, 50), 100, 300);
-  const early = tracks?.weight?.pace?.status === "Just started";   // a goal's first weeks: no pace to judge yet
+  const lead = [tracks?.weight, tracks?.bodyFat, tracks?.muscle].find((x) => x?.target != null) || tracks?.weight;
+  const early = !!lead && (lead.pace ? lead.pace.status === "Just started" : lead.target != null);   // a goal's first weeks, or no reading in it yet: no pace to judge
 
   if (trend && !early && dir === "lose") {
     const planned = -(body.weight * (targets.ratePct || 0.75)) / 100;

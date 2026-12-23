@@ -656,18 +656,57 @@ export function newestGoal(rows) {
   }, null);
 }
 
-// The ids to delete once a new goal is in use: every other one. null while the new one isn't
-// there: then the goal before it is still the one in use and nothing may be deleted.
+const savedAt = (r) => Date.parse(r?.created_at || "") || 0;
+
+// The ids to delete once a new goal is in use: every one saved before it. null while the new
+// one isn't there: then the goal before it is still the one in use and nothing may be deleted.
 export function goalsToDelete(rows, newId) {
-  if (newId == null || !(rows || []).some((g) => String(g.id) === String(newId))) return null;
-  const now = newestGoal(rows).id;
-  return rows.filter((g) => g.id != null && g.id !== now).map((g) => g.id);
+  const now = newId != null && (rows || []).find((g) => String(g.id) === String(newId));
+  return now ? rows.filter((g) => g.id != null && g !== now && savedAt(g) <= savedAt(now)).map((g) => g.id) : null;
 }
+
+// ── A new goal starts empty ──
+// It counts only the readings saved with it or after it, whatever their dates: readings of the
+// goal before it can be from after its start date, and still aren't its own. The database has no
+// column to say so; the time the goal is saved at says it, in its thousandths of a second:
+// EMPTY for a new goal, SAME for a change to the one in use.
+const EMPTY = 417, SAME = 418;
+const marked = (goal, ms) => new RegExp(`\\.${ms}0*(?!\\d)`).test(String(goal?.created_at || ""));
+const markedTime = (after, ms) => new Date(Math.floor(Math.max(Date.now(), after) / 1000) * 1000 + 1000 + ms).toISOString();
+export const startsEmpty = (goal) => marked(goal, EMPTY);
+// A time to save a goal at, later than now and than `after` (ms): for a new one, and for a change to the one in use.
+export const newGoalTime = (after = 0) => markedTime(after, EMPTY);
+export const goalTime = (after = 0) => markedTime(after, SAME);
+
+// 1.23.0 had "New goal" without this: the old goal's readings from after the start date came
+// back. What it saved (no mark, that day or night) is a new goal when nothing is left of the one
+// before it, or when both the date and the numbers are others.
+const FIRST_NEW = [Date.parse("2026-12-23T07:50:00Z"), Date.parse("2026-12-24T12:00:00Z")];
+const wants = (g) => String([coerceNumber(g.target_weight), coerceNumber(g.target_body_fat), coerceNumber(g.target_muscle_kg)]);
+
+// Since when readings count for the goal in use (ms), or null for all of them. Changes to a goal
+// are saved as rows of their own, so it is the last new one up to it. `kept` { id, at }: noted
+// on this phone when the database didn't take the time it was given.
+export function bornAt(goals, goal, kept) {
+  if (!goal) return null;
+  const line = [...(goals || []).filter((g) => g.id !== goal.id && savedAt(g) <= savedAt(goal)), goal].sort((a, b) => savedAt(a) - savedAt(b));
+  const born = line.map((g, i) => {
+    const at = savedAt(g), was = line[i - 1];
+    if (kept && g.id != null && String(kept.id) === String(g.id)) return kept.at;
+    if (startsEmpty(g)) return at;
+    return !marked(g, SAME) && at >= FIRST_NEW[0] && at < FIRST_NEW[1] && (!was || (wants(was) !== wants(g) && normalizeDate(was.target_date) !== normalizeDate(g.target_date))) ? at - 20000 : 0;
+  });
+  return Math.max(0, ...born) || null;
+}
+// The rows saved since then. One without a save time counts from that day on.
+export const savedSince = (rows, born) => (!born ? rows || [] : (rows || []).filter((r) => (savedAt(r) ? savedAt(r) > born : normalizeDate(r?.date) >= new Date(born).toISOString().slice(0, 10))));
+// When the last of these rows was saved (ms).
+export const lastSaved = (...lists) => lists.flat().reduce((t, r) => Math.max(t, savedAt(r)), 0);
 
 // "Start my goal from this reading" saves the same goal again with another start. The earliest
 // day it counted from before that, or null. Another goal's readings are never this one's.
 export function movedFrom(goals, goal, scans) {
-  const what = (g) => String([coerceNumber(g.target_weight), coerceNumber(g.target_body_fat), coerceNumber(g.target_muscle_kg), normalizeDate(g.target_date)]);
+  const what = (g) => `${wants(g)} ${normalizeDate(g.target_date)}`;
   return (goal && (goals || []).filter((g) => g.id !== goal.id && what(g) === what(goal)).map((g) => countsFrom(g, scans)).filter(Boolean).sort()[0]) || null;
 }
 

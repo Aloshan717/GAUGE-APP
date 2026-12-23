@@ -7,7 +7,7 @@ import { countsFrom, countOnce, dayReadings,
   tokenExpiry, tokenNeedsRefresh, isJwtError, isFatalRefreshFailure,
   EMPTY_DATA, mergeLoadedData, parseCachedData,
   SESSION_MUSCLES, WORKOUT_MUSCLES, workoutMuscleTabs,
-  proteinRange, directionFor, goalStartDate, baselineAt, startReading, newestGoal, goalsToDelete, movedFrom, composition,
+  proteinRange, directionFor, goalStartDate, baselineAt, startReading, newestGoal, goalsToDelete, movedFrom, bornAt, savedSince, startsEmpty, newGoalTime, goalTime, lastSaved, composition,
   weightTrend, coachAnalysis, averageDayBurn, RATE_BANDS, SOURCES,
   parseScanReading, musclePercent, scanHttpError, fitWithin,
   ewmaTrend, filterRange, weightDirection, weekStrip,
@@ -700,9 +700,53 @@ test("new goal: the ones before it are deleted, and only once it is on the serve
   const rows = [g(1, "2026-10-29T10:00:00Z", { target_weight: 80 }), g(2, "2026-12-22T18:00:00Z"), g(3, "2026-12-23T18:00:00Z", { target_weight: 81 })];
   assert.deepEqual(goalsToDelete(rows, 3), [1, 2]); assert.deepEqual(goalsToDelete(rows, "3"), [1, 2]);
   assert.equal(goalsToDelete(rows.slice(0, 2), 3), null); assert.equal(goalsToDelete(rows, null), null); assert.equal(goalsToDelete(null, 3), null);
-  // edited before the old ones could be deleted: the edit is in use and stays
-  assert.deepEqual(goalsToDelete([...rows, g(4, "2026-12-24T18:00:00Z", { target_weight: 81.5 })], 3), [1, 2, 3]);
+  // edited before the old ones could be deleted: the edit stays, and so does the new goal it changes (it says since when readings count)
+  assert.deepEqual(goalsToDelete([...rows, g(4, "2026-12-24T18:00:00Z", { target_weight: 81.5 })], 3), [1, 2]);
   assert.deepEqual(goalsToDelete([rows[2]], 3), []);
+});
+test("a new goal starts empty: only what is saved with it or after it counts, whatever its start date", () => {
+  const scan = (id, date, weight, body_fat, smm_kg, created_at) => ({ id, date, weight, body_fat, smm_kg, created_at });
+  // The user's account on 23 Dec: a new goal from 14 Dec, saved at 14:48, after the scans of 20 and 23 Dec.
+  const inbody = [scan(1, "2026-11-25", 83.7, 19.9, 63.7, "2026-11-25T17:00:00Z"), scan(2, "2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T03:15:00Z"), scan(3, "2026-12-20", 84, 20.1, 63.8, "2026-12-23T03:30:00Z")];
+  const weights = inbody.map((s) => ({ id: s.id, date: s.date, weight: s.weight, created_at: s.created_at }));
+  const old = { id: 7, start_date: "2026-12-22", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65, created_at: "2026-12-22T18:40:00+00:00" };
+  const goal = { id: 8, start_date: "2026-12-14", target_date: "2027-03-12", target_weight: 82.6, target_body_fat: 18, target_muscle_kg: 64.8, created_at: "2026-12-23T14:48:05.123+00:00" };
+  const see = (goals, g, more = [], kept) => { const born = bornAt(goals, g, kept), all = [...inbody, ...more]; return goalTracks({ goal: g, weights: savedSince([...weights, ...more], born), scans: savedSince(all, born), now: Date.parse("2026-12-23T15:00:00Z") }); };
+  const dates = (t) => ["weight", "bodyFat", "muscle"].map((k) => t[k].points.map((p) => p.date.slice(5)).join("+"));
+  // as 1.23.0 saved it, whether or not the database let the old one be deleted
+  for (const goals of [[goal], [goal, old]]) { assert.deepEqual(dates(see(goals, goal)), ["", "", ""]); assert.equal(see(goals, goal).weight.curr, null); assert.equal(see(goals, goal).weight.target, 82.6); }
+  // the goal it had before keeps its readings, and so does one that is only changed
+  assert.deepEqual(dates(see([old], old)), ["12-20+12-23", "12-20+12-23", "12-20+12-23"]);
+  const changed = { ...old, id: 9, target_weight: 82, created_at: "2026-12-23T14:50:00Z" };
+  assert.equal(bornAt([old, changed], changed), null);
+  // a change saved by this version is never taken for a new goal, whatever it changes
+  const both = { ...old, id: 9, target_weight: 82, target_date: "2027-04-01", created_at: "2026-12-23T19:50:00.418+00:00" };
+  assert.equal(bornAt([old, both], both), null); assert.equal(bornAt([both], both), null);
+  // as it is saved now: the time says so, in every way the server may write it
+  for (const at of ["2026-12-28T10:00:02.417Z", "2026-12-28T10:00:02.417+00:00", "2026-12-28T10:00:02.417000+00:00"]) assert.ok(startsEmpty({ created_at: at }), at);
+  for (const at of ["2026-12-28T10:00:02.4171+00:00", "2026-12-28T10:00:02.41+00:00", "2026-12-28T10:04:17+00:00", null]) assert.ok(!startsEmpty({ created_at: at }), String(at));
+  const neu = { ...goal, id: 10, start_date: "2026-12-14", created_at: "2026-12-28T10:00:02.417+00:00" }, now = [neu, changed, old];
+  assert.deepEqual(dates(see(now, neu)), ["", "", ""]);
+  // its first reading, dated before others that aren't its own; then a later one; then a change to the goal
+  const a = scan(20, "2026-12-14", 84.4, 20.3, 63.6, "2026-12-28T10:00:03.417Z"), b = scan(21, "2026-12-28", 84.1, 20.1, 63.8, "2026-12-28T10:05:00Z");
+  assert.deepEqual(dates(see(now, neu, [a])), ["12-14", "12-14", "12-14"]); assert.equal(see(now, neu, [a]).weight.start, 84.4);
+  assert.deepEqual(dates(see(now, neu, [a, b])), ["12-14+12-28", "12-14+12-28", "12-14+12-28"]);
+  const edited = { ...neu, id: 11, target_weight: 82, target_date: "2027-04-01", created_at: "2026-12-29T10:00:00Z" };
+  assert.deepEqual(dates(see([edited, ...now], edited, [a, b])), ["12-14+12-28", "12-14+12-28", "12-14+12-28"]);
+  assert.deepEqual(dates(see(now, edited, [a, b])), ["12-14+12-28", "12-14+12-28", "12-14+12-28"]);   // shown before the list is loaded again
+  // a database that puts its own time: noted on the phone
+  const own = { ...neu, id: 12, created_at: "2026-12-28T10:00:01.9+00:00" };
+  assert.deepEqual(dates(see([own, old], own, [a], { id: 12, at: Date.parse("2026-12-28T09:59:59Z") })), ["12-14", "12-14", "12-14"]);
+  assert.equal(bornAt([own, old], old, { id: 12, at: 1 }), null); assert.equal(bornAt([], null), null); assert.equal(bornAt(undefined, old), null);
+  assert.deepEqual(savedSince([{ date: "2026-12-27" }, { date: "2026-12-28" }], Date.parse("2026-12-28T10:00:00Z")).map((r) => r.date), ["2026-12-28"]);
+});
+test("the time a goal is saved at: always after what is there, and only a new one is marked as empty", () => {
+  const ahead = Date.now() + 5 * 60000;   // the phone's clock is behind
+  for (const after of [0, ahead, ahead + 999, Date.parse("2026-12-28T10:00:02.417Z")]) {
+    const n = newGoalTime(after), c = goalTime(after);
+    assert.ok(Date.parse(n) > after && Date.parse(n) > Date.now() - 5 && startsEmpty({ created_at: n }), n); assert.ok(Date.parse(c) > after && !startsEmpty({ created_at: c }), c);
+  }
+  assert.equal(lastSaved([{ created_at: "2026-12-20T10:00:00Z" }, {}], [], [{ created_at: "2026-12-21T10:00:00Z" }]), Date.parse("2026-12-21T10:00:00Z")); assert.equal(lastSaved([], []), 0);
 });
 test("movedFrom: only the same goal with another start, never the goal before it", () => {
   const g = (id, start_date, more = {}) => ({ id, start_date, created_at: `2026-12-2${id}T10:00:00Z`, target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65, target_date: "2027-03-10", ...more });

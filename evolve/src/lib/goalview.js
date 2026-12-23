@@ -42,6 +42,7 @@ export function judgedFrom(tr) {
 
 // How it is going, in a sentence, and when all targets are reached at today's pace.
 export function goalSummary({ tracks, goal, t, lang }) {
+  if (KEYS.every((k) => tracks[k]?.curr == null)) return { text: t("sumEmpty"), eta: "" };   // a new goal starts empty
   const on = KEYS.filter((k) => tracks[k]?.pace), early = on.filter((k) => !judged(tracks[k]));
   if (on.length && early.length === on.length) {   // the first weeks: nothing to judge yet, and no reason to worry
     const from = on.map((k) => judgedFrom(tracks[k])).filter(Boolean).sort().pop();

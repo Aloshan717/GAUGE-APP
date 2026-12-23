@@ -13,7 +13,8 @@ const str = (v, digits) => (v == null ? "" : String(+Number(v).toFixed(digits)))
 
 export default function Reading({ ctx }) {
   const { t, lang, user, data, derived, refresh, closeSheet, toast, savedReading } = useApp();
-  const list = useMemo(() => dayReadings(data.weights, data.inbody), [data.weights, data.inbody]);
+  const from = ctx.onStart ? data.mine : data;   // opened from the goal: only what the goal counts
+  const list = useMemo(() => dayReadings(from.weights, from.inbody), [from]);
   const [r] = useState(() => list.find((x) => x.date === ctx.date));   // as it was when opened
   const [f, setF] = useState(() => ({ date: r?.date, w: str(r?.weight, 2), f: str(r?.bodyFat, 1), m: str(r?.muscle, 1) }));
   const [busy, setBusy] = useState("");

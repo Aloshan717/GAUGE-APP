@@ -9,7 +9,7 @@ import { parseScanReading, coerceNumber } from "../lib/core.js";
 import { localISO } from "../lib/body.js";
 
 export default function ScanForm() {
-  const { t, lang, user, refresh, savedReading, closeSheet, toast } = useApp();
+  const { t, lang, user, refresh, savedReading, readingAt, closeSheet, toast } = useApp();
   const [status, setStatus] = useState("idle"); // idle | reading | confirm | saving
   const [err, setErr] = useState("");
   const [form, setForm] = useState(null);       // null until read or "type it in"
@@ -56,7 +56,7 @@ export default function ScanForm() {
     if (bad) { setErr(t(bad)); return; }
     setErr(""); setStatus("saving");
     const date = form.date || localISO();
-    const { error } = await saveScan({ userId: user.id, date, weight: w, bodyFat: bf, muscleKg: kg });
+    const { error } = await saveScan({ userId: user.id, date, weight: w, bodyFat: bf, muscleKg: kg, at: readingAt() });
     if (error) { setStatus("confirm"); return; }
     await refresh();
     toast(savedReading(date));

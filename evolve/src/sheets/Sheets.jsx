@@ -57,7 +57,7 @@ function LogMenu() {
 }
 
 function WeighForm() {
-  const { t, user, refresh, savedReading, closeSheet, toast } = useApp();
+  const { t, user, refresh, savedReading, readingAt, closeSheet, toast } = useApp();
   const [w, setW] = useState("");
   const [date, setDate] = useState(localISO());
   const [busy, setBusy] = useState(false);
@@ -67,7 +67,7 @@ function WeighForm() {
     setErr(bad ? t(bad) : "");
     if (bad) return;
     setBusy(true);
-    const { error } = await sb.insert("weight_entries", { user_id: user.id, date, weight: v });
+    const { error } = await sb.insert("weight_entries", { user_id: user.id, date, weight: v, ...readingAt() }, { optional: ["created_at"] });
     setBusy(false);
     if (error) return;
     await refresh(); toast(savedReading(date)); closeSheet();

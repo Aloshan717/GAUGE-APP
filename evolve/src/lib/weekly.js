@@ -105,17 +105,18 @@ export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
   if (!goal?.target_date) return null;
   const end = t0(period.to) + DAY - 1;
   const upTo = (rows) => (rows || []).filter((r) => { const d = normalizeDate(r?.date); return d && d <= period.to; });
-  const scans = upTo(data.inbody);
-  const tracks = goalTracks({ goal, weights: upTo(data.weights), scans, now: end });
+  const mine = data.mine || data, began = countsFrom(goal, mine.inbody), later = began && began > period.to ? began : null;
+  const scans = upTo(data.inbody), own = later ? data : mine;   // before the goal: where you stood, from all your readings
+  const tracks = goalTracks({ goal, weights: upTo(own.weights), scans: upTo(own.inbody), now: end });
   const daysLeft = Math.round((t0(goal.target_date) - t0(period.key)) / DAY);
-  const rows = [], began = countsFrom(goal, data.inbody), later = began && began > period.to ? began : null;
+  const rows = [];
   for (const key of ["weight", "bodyFat", "muscle"]) {
     const tr = tracks[key];
     if (!tr || tr.target == null) continue;
     const unit = key === "bodyFat" ? "%" : "kg";
     if (tr.curr == null) { rows.push({ key, unit, target: tr.target, status: "nodata" }); continue; }
     const left = +(tr.target - tr.curr).toFixed(2);
-    const a = arrival({ ...tr, points: tr.history }, end);   // the report reads your real trend, whenever the goal began
+    const a = arrival({ ...tr, points: tr.history }, end);   // the report reads your real trend, also from before the start date
     const need = daysLeft > 0 ? +((left / daysLeft) * 7).toFixed(2) : null;
     const pace = a && !a.reached && a.perWeek != null ? +a.perWeek.toFixed(2) : null;
     // The change across these two weeks: the last reading before them vs the last one in them.
