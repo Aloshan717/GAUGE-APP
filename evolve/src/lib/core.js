@@ -308,9 +308,10 @@ export function mergeWeightSeries(weights, inbody) {
     const w = coerceNumber(s?.weight);
     if (w != null && s.date) add(s, { date: s.date, weight: w, source: "scan" });
   });
+  const scanned = new Map(byDate);   // a scan's weight is also saved as a weigh-in: still a scan
   (weights || []).forEach((w) => {
     const v = coerceNumber(w?.weight);
-    if (v != null && w.date) add(w, { date: w.date, weight: v, source: "manual", id: w.id });
+    if (v != null && w.date) add(w, { date: w.date, weight: v, source: scanned.get(w.date)?.weight === v ? "scan" : "manual", id: w.id });
   });
   return [...byDate.values()].sort((a, b) => new Date(a.date) - new Date(b.date));
 }
@@ -692,27 +693,65 @@ export function countsFrom(goal, scans) {
   }, start);
 }
 
-// Scans from the two weeks before the goal's first day: not counted, but offered as its start.
-export function scansBefore(goal, scans) {
-  const from = countsFrom(goal, scans);
-  if (!from) return [];
-  const days = (scans || []).map((s) => normalizeDate(s?.date)).filter((d) => d && d < from && dayMs(from) - dayMs(d) <= BEFORE_START * DAY_MS);
-  return [...new Set(days)].sort();
+// The same scan entered twice is one scan: first under the day it was entered, then again
+// under the earlier day it was taken. It counts on that earlier day. (The same numbers under
+// a later day stay a reading of their own: nobody's entry disappears on a guess.)
+// The first one and its weigh-in are left out everywhere; `copies` on the scan that stays
+// names their rows, so they are removed together with it.
+export function countOnce(weights, scans) {
+  const at = (r) => Date.parse(r.created_at || ""), day = (r) => normalizeDate(r?.date), nums = (s) => [coerceNumber(s.weight), coerceNumber(s.body_fat), scanMuscleKg(s)];
+  const list = (scans || []).filter((s) => day(s) && nums(s)[0] != null && (nums(s)[1] != null || nums(s)[2] != null))
+    .sort((a, b) => at(a) - at(b) || (day(a) < day(b) ? 1 : -1));   // as they were saved; not known: the earlier date last
+  const over = new Map();   // a scan → the one entered in its place
+  list.forEach((s, i) => {
+    const first = list.slice(0, i).reverse().find((x) => !over.has(x) && day(x) > day(s) && String(nums(x)) === String(nums(s)) && dayMs(day(x)) - dayMs(day(s)) <= BEFORE_START * DAY_MS);
+    if (first) over.set(first, s);
+  });
+  if (!over.size) return { weights, inbody: scans };
+  const twins = new Map();   // the weigh-in saved with each of them
+  for (const [s] of over) twins.set(s, (weights || []).filter((w) => day(w) === day(s) && coerceNumber(w.weight) === nums(s)[0] && !(Math.abs(at(w) - at(s)) > 10 * 60000)));
+  const gone = new Set([...twins.values()].flat());
+  const copies = (s) => [...over].filter(([, by]) => by === s).flatMap(([x]) => [{ table: "inbody_scans", id: x.id, date: day(x) }, ...twins.get(x).map((w) => ({ table: "weight_entries", id: w.id, date: day(w) })), ...copies(x)]);
+  return {
+    weights: (weights || []).filter((w) => !gone.has(w)),
+    inbody: scans.filter((s) => !over.has(s)).map((s) => { const c = copies(s); return c.length ? { ...s, copies: c } : s; }),
+  };
 }
 
-// The reading a goal starts from: the one closest to its start date. Once a goal
-// has a recent one (up to two weeks old), a scan taken days later does not replace
-// it — that would wipe the progress made in between.
+// The readings as they are thought of: one a day, newest first, with the day's weight (from a
+// weigh-in or the scan, whichever was saved last) and its scan's body fat and muscle. `rows`
+// is everything saved for that day (copies too).
+export function dayReadings(weights, scans) {
+  const days = new Map();
+  const on = (date) => { if (!days.has(date)) days.set(date, { date, weight: null, source: null, bodyFat: null, muscle: null, scan: false, scanWeight: null, copyOf: [], rows: [], savedAt: null }); return days.get(date); };
+  const saved = (r, table, row) => {
+    if (row.id != null) r.rows.push({ table, id: row.id });
+    const at = Date.parse(row.created_at || ""); if (at > (r.savedAt || 0)) r.savedAt = at;
+  };
+  mergeWeightSeries(weights, scans).forEach((p) => { Object.assign(on(normalizeDate(p.date)), { weight: p.weight, source: p.source }); });
+  withMuscleKg(scans).filter((s) => normalizeDate(s?.date)).sort(byDay).forEach((s) => {
+    const r = on(normalizeDate(s.date));
+    Object.assign(r, { scan: true, scanWeight: coerceNumber(s.weight), bodyFat: coerceNumber(s.body_fat), muscle: coerceNumber(s.muscle_kg) });
+    saved(r, "inbody_scans", s);
+    (s.copies || []).forEach(({ table, id, date }) => { r.rows.push({ table, id }); if (!r.copyOf.includes(date)) r.copyOf.push(date); });
+  });
+  (weights || []).forEach((w) => { const d = normalizeDate(w?.date); if (d && days.has(d)) saved(days.get(d), "weight_entries", w); });
+  return [...days.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+// The reading a goal starts from: of those there were when it was saved, the one closest to
+// its start date. A reading taken later never takes its place, not even a day later: that
+// would hide what the goal began with. Only when the last one was over two weeks old does
+// the next reading become the start.
 export function startReading(series, field, goal) {
   const start = goalStartDate(goal);
   const near = baselineAt(series, field, start);
   if (!near || !start) return near;
   const saved = normalizeDate(goal?.created_at);
   const until = saved && saved > start ? saved : start;
-  const gap = (p) => Math.abs(dayMs(p.date) - dayMs(start)) / DAY_MS;
-  if (near.date <= until || gap(near) <= 3) return near;
+  if (near.date <= until) return near;
   const before = baselineAt(series.filter((p) => normalizeDate(p?.date) <= until), field, start);
-  return before && gap(before) <= 14 ? before : near;
+  return before && dayMs(start) - dayMs(before.date) <= BEFORE_START * DAY_MS ? before : near;
 }
 
 // ─── GOAL PROGRESS (one source for every screen) ────────────────────────────

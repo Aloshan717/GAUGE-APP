@@ -4,7 +4,7 @@ import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
 import { fmtDate, makeT } from "./lib/i18n.js";
-import { countsFrom, goalStartDate, goalTracks, newestGoal } from "./lib/core.js";
+import { countOnce, countsFrom, goalStartDate, goalTracks, newestGoal } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { Icon, Logo } from "./ui.jsx";
@@ -17,7 +17,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.21.1";
+export const VERSION = "1.22.0";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, days: [], profile: null, plan: null, planRow: null };
@@ -55,10 +55,11 @@ export default function App() {
     return auth.hasSession() || hashAuth ? "app" : "signin";
   });
   const [user, setUser] = useState(() => store.json("evolve_user"));
-  const [data, setData] = useState(() => {
+  const [rows, setData] = useState(() => {   // as saved on the server
     const u = store.json("evolve_user");
     return (u && store.json(`evolve_cache_${u.id}`)) || EMPTY;
   });
+  const data = useMemo(() => ({ ...rows, ...countOnce(rows.weights, rows.inbody) }), [rows]);   // what every screen reads
   const [tab, setTabRaw] = useState("home");
   // A page with something unsaved puts a function here; it gets to ask before you leave.
   const leaveRef = useRef(null);
@@ -167,8 +168,8 @@ export default function App() {
     const goal = Array.isArray(goals) ? newestGoal(goals) : undefined;
     if (n < loadRef.current.shown) return goal;
     loadRef.current.shown = n;
-    loadRef.current.last = goal && Array.isArray(inbody) ? { goal, inbody } : null;
-    const rows = (r, prev) => (Array.isArray(r) ? r : prev);
+    loadRef.current.last = goal && Array.isArray(inbody) ? { goal, inbody: countOnce(Array.isArray(weights) ? weights : [], inbody).inbody } : null;
+    const keep = (r, prev) => (Array.isArray(r) ? r : prev);
     const evMissing = [days, profiles, plans].some((r) => !Array.isArray(r) && isMissingTable(r));
     setSetupMissing(evMissing);
     const failures = [weights, inbody, measurements, logs, goals, sessions].filter((r) => !Array.isArray(r));
@@ -177,10 +178,10 @@ export default function App() {
     else setBanner(t("loadFailed", { msg: failures.map((r) => r.message).join(" · ") }));
     setData((prev) => {
       const next = {
-        weights: rows(weights, prev.weights), inbody: rows(inbody, prev.inbody), measurements: rows(measurements, prev.measurements),
-        logs: rows(logs, prev.logs), sessions: rows(sessions, prev.sessions),
+        weights: keep(weights, prev.weights), inbody: keep(inbody, prev.inbody), measurements: keep(measurements, prev.measurements),
+        logs: keep(logs, prev.logs), sessions: keep(sessions, prev.sessions),
         goal: goal === undefined ? prev.goal : goal,
-        days: rows(days, evMissing ? [] : prev.days),
+        days: keep(days, evMissing ? [] : prev.days),
         profile: Array.isArray(profiles) ? profiles[0] || null : prev.profile,
         planRow: Array.isArray(plans) ? plans[0] || null : prev.planRow,
       };

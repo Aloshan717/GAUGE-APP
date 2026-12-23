@@ -3,7 +3,7 @@ import React, { useRef, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Field, Icon, Note, DateInput } from "../ui.jsx";
 import { auth } from "../lib/api.js";
-import { saveScan } from "../lib/readings.js";
+import { readingProblem, saveScan } from "../lib/readings.js";
 import { prepareScanFile } from "../lib/scanClient.js";
 import { parseScanReading, coerceNumber } from "../lib/core.js";
 import { localISO } from "../lib/body.js";
@@ -52,7 +52,8 @@ export default function ScanForm() {
 
   const save = async () => {
     const w = coerceNumber(form.weight), kg = coerceNumber(form.muscle_kg), bf = coerceNumber(form.body_fat);
-    if (w == null) { setErr(kg != null ? t("scanNeedWeight") : t("scanNeedOne")); return; }
+    const bad = readingProblem({ weight: w, bodyFat: bf, muscleKg: kg });
+    if (bad) { setErr(t(bad)); return; }
     setErr(""); setStatus("saving");
     const date = form.date || localISO();
     const { error } = await saveScan({ userId: user.id, date, weight: w, bodyFat: bf, muscleKg: kg });

@@ -1,6 +1,6 @@
 // Core logic tests carried over from Gauge.
 import assert from "node:assert/strict";
-import { countsFrom, scansBefore,
+import { countsFrom, countOnce, dayReadings,
   coerceNumber, normalizeDate, extractJSON, parseScanResponse,
   mergeWeightSeries, chartLabels, computePace, analyseMetric, calcCalories,
   averageDailyBurn, weekSummary,
@@ -628,17 +628,20 @@ test("goalTracks: one baseline for every screen (the user's case)", () => {
   ];
   const goal = { goal_type: "cut", start_date: "2026-09-24", target_date: "2026-12-03", target_weight: 84, target_body_fat: 18.5, target_muscle: 52.5 };
   const t = goalTracks({ goal, weights: [], scans, now: NOW });
-  // Baseline = reading closest to the goal start (Sep 25), not Aug 1
-  assert.equal(t.bodyFat.start, 20.7);
-  assert.equal(t.bodyFat.pace.progress, 0);
+  // Baseline = where things stood when the goal began (Sep 21), not Aug 1
+  assert.equal(t.bodyFat.start, 21.1);
+  assert.equal(Math.round(t.bodyFat.pace.progress), 15);
   assert.equal(t.bodyFat.pace.status, "Just started");
+  // Saved after the Sep 25 scan: that one is the closest to its start date.
+  const after = goalTracks({ goal: { ...goal, created_at: "2026-09-26T08:00:00Z" }, weights: [], scans, now: NOW });
+  assert.equal(after.bodyFat.start, 20.7); assert.equal(after.bodyFat.pace.progress, 0);
   // Muscle Mass in kg, target from 52.5% of the 84 kg target weight
   assert.equal(t.muscle.curr, 43.7);
   assert.equal(t.muscle.target, 44.1);
   assert.equal(t.muscle.direction, 1);
   assert.equal(t.weight.direction, -1);
-  // pace clock starts at the first reading on/after the goal start
-  assert.equal(t.weight.startDate, "2026-09-25");
+  // pace clock starts with the goal, or at its first reading if that came later
+  assert.equal(t.weight.startDate, "2026-09-24"); assert.equal(after.weight.startDate, "2026-09-25");
   // no goal → no pace, values still there
   const none = goalTracks({ goal: null, weights: [], scans, now: NOW });
   assert.equal(none.muscle.pace, null);
@@ -714,12 +717,11 @@ test("goalTracks: whatever is entered for a goal shows in it (the 20 Dec scan)",
   const again = { ...goal, created_at: "2026-12-23T10:00:00Z" };
   assert.equal(countsFrom(again, [late]), "2026-12-22"); assert.equal(countsFrom({ ...again, start_date: "2026-12-20" }, [late]), "2026-12-20");
   assert.deepEqual(starts(run([old, first, next, late], { ...again, start_date: "2026-12-20" })), [84.6, 20.4, 63.9]);
-  // What isn't counted is offered, newest two weeks only. Without save times nothing is guessed.
-  assert.deepEqual(scansBefore(again, [old, first, next, late]), ["2026-12-14", "2026-12-20"]); assert.deepEqual(scansBefore(goal, [old, first, next, late]), ["2026-12-14"]);
-  assert.equal(countsFrom(goal, [{ ...late, created_at: undefined }]), "2026-12-22"); assert.deepEqual(scansBefore(goal, [{ ...late, created_at: undefined }]), ["2026-12-20"]);
-  assert.equal(countsFrom(null, [late]), null); assert.deepEqual(scansBefore(null, [late]), []);
-  // No reading on the start day itself: the one a day later is the start.
-  assert.equal(run([old, next]).weight.start, 85.1); assert.equal(run([old, next]).weight.points.length, 1);
+  // Without save times nothing is guessed.
+  assert.equal(countsFrom(goal, [{ ...late, created_at: undefined }]), "2026-12-22");
+  assert.equal(countsFrom(null, [late]), null);
+  // No reading on the start day itself: the last one before it is the start, and the next day's doesn't replace it.
+  assert.equal(run([old, next]).weight.start, 83.8); assert.equal(days(run([old, next])), "14 23");
   // Entered again to correct it: the one saved last.
   const fixed = row("2026-12-22", 84.9, 20.5, 64, "2026-12-23T06:00:00Z");
   assert.deepEqual(starts(run([fixed, next, first])), [84.9, 20.5, 64]); assert.equal(days(run([fixed, next, first])), "22 23");
@@ -733,7 +735,62 @@ test("pace: moving away from the target has a size", () => {
   assert.equal(p(83.6).away, 0); assert.equal(p(83.6).awayPct, 0); assert.equal(p(82).away, 0); assert.equal(p(84).away, 0);
   assert.equal(p(63.3, "2026-12-24", 63.8, 65).away, 0.5);   // muscle: up is the way
 });
+// The user's own rows on 23 Dec: one InBody scan typed in twice (first under the day it was
+// entered, 22 Dec, then under its real day), and that morning's scan.
+const twice = (times = true) => {
+  const T = (x) => (times ? { created_at: x } : {});
+  const scan = (id, date, weight, body_fat, smm_kg, at) => ({ id, date, weight, body_fat, smm_kg, ...T(at) }), weigh = (id, date, weight, at) => ({ id, date, weight, ...T(at) });
+  return {
+    scans: [scan("s23", "2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T06:15:00Z"), scan("s22", "2026-12-22", 84, 20.1, 63.8, "2026-12-22T18:20:00Z"), scan("s20", "2026-12-20", 84, 20.1, 63.8, "2026-12-23T06:30:00Z"), scan("s11", "2026-11-25", 83.7, 19.9, 63.7, "2026-11-25T18:00:00Z")],
+    weights: [weigh("w23", "2026-12-23", 85.1, "2026-12-23T06:15:01Z"), weigh("w22", "2026-12-22", 84, "2026-12-22T18:20:01Z"), weigh("w20", "2026-12-20", 84, "2026-12-23T06:30:01Z"), weigh("w11", "2026-11-25", 83.7, "2026-11-25T18:00:01Z")],
+  };
+};
+test("countOnce: a scan entered again under its real day is one scan", () => {
+  for (const times of [true, false]) {   // with and without save times
+    const { scans, weights } = twice(times), r = countOnce(weights, scans);
+    assert.deepEqual(r.inbody.map((s) => s.id), ["s23", "s20", "s11"]); assert.deepEqual(r.weights.map((w) => w.id), ["w23", "w20", "w11"]);
+    assert.deepEqual(r.inbody[1].copies.map((c) => c.id), ["s22", "w22"]); assert.equal(r.inbody[0].copies, undefined);
+    // Its goal, whether the start date is still 22 Dec or was moved to 20 Dec: 84 → 85.1, two readings.
+    for (const start_date of ["2026-12-22", "2026-12-20"]) {
+      const t = goalTracks({ goal: { start_date, created_at: "2026-12-22T18:40:00Z", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65 }, weights: r.weights, scans: r.inbody, now: Date.parse("2026-12-23T12:00:00Z") });
+      assert.deepEqual([t.weight, t.bodyFat, t.muscle].map((x) => [x.start, x.curr, x.points.map((p) => p.date.slice(8)).join(" ")]), [[84, 85.1, "20 23"], [20.1, 20.7, "20 23"], [63.8, 64.1, "20 23"]]);
+    }
+  }
+  // Nothing is lost when nothing was entered twice.
+  const { scans, weights } = twice(), once = scans.filter((s) => s.id !== "s22"), same = countOnce(weights, once);
+  assert.equal(same.inbody, once); assert.equal(same.weights, weights);
+});
+test("countOnce: only a corrected day is a copy", () => {
+  const at = (id, date, created_at, n = {}) => ({ id, date, weight: 84, body_fat: 20.1, smm_kg: 63.8, created_at, ...n }), ids = (...rows) => countOnce([], rows).inbody.map((s) => s.id).sort().join(" ");
+  const a = at("a", "2026-12-20", "2026-12-20T08:00:00Z");
+  assert.equal(ids(a, at("b", "2026-12-27", "2026-12-27T08:00:00Z")), "a b");            // the same numbers a week later: measured again
+  assert.equal(ids(a, at("b", "2026-12-22", "2026-12-22T08:00:00Z")), "a b");            // or two days later
+  assert.equal(ids(a, at("b", "2026-12-23", "2026-12-20T08:05:00Z")), "a b");            // entered again under a later day: both stay in sight
+  assert.equal(ids(a, at("b", "2026-12-18", "2026-12-29T08:00:00Z")), "b");              // entered later, an earlier day
+  assert.equal(ids(a, at("b", "2026-12-05", "2026-12-29T08:00:00Z")), "a b");            // over two weeks apart
+  assert.equal(ids(a, at("b", "2026-12-18", "2026-12-29T08:00:00Z", { smm_kg: 63.7 })), "a b");
+  assert.equal(ids(a, at("b", "2026-12-19", "2026-12-21T08:00:00Z"), at("c", "2026-12-18", "2026-12-22T08:00:00Z")), "c");   // corrected twice
+  const bare = (id, date) => ({ id, date, weight: 84 });
+  assert.equal(countOnce([], [bare("a", "2026-12-20"), bare("b", "2026-12-18")]).inbody.length, 2);   // a weight alone isn't enough to tell
+  // A weigh-in of that day saved on its own stays; the one saved with the scan goes with it.
+  const w = [{ id: "own", date: "2026-12-20", weight: 84, created_at: "2026-12-20T05:00:00Z" }, { id: "twin", date: "2026-12-20", weight: 84, created_at: "2026-12-20T08:00:01Z" }];
+  assert.deepEqual(countOnce(w, [a, at("b", "2026-12-18", "2026-12-29T08:00:00Z")]).weights.map((x) => x.id), ["own"]);
+  assert.deepEqual(countOnce(undefined, undefined), { weights: undefined, inbody: undefined });
+});
+test("dayReadings: one a day, with every row behind it", () => {
+  const { scans, weights } = twice(), c = countOnce([...weights, { id: "w21", date: "2026-12-21", weight: 84.3, created_at: "2026-12-21T05:00:00Z" }], scans), r = dayReadings(c.weights, c.inbody);
+  assert.deepEqual(r.map((x) => [x.date.slice(5), x.weight, x.bodyFat, x.muscle, x.scan]), [["12-23", 85.1, 20.7, 64.1, true], ["12-21", 84.3, null, null, false], ["12-20", 84, 20.1, 63.8, true], ["11-25", 83.7, 19.9, 63.7, true]]);
+  assert.deepEqual(r[2].rows.map((x) => x.id).sort(), ["s20", "s22", "w20", "w22"]); assert.deepEqual(r[2].copyOf, ["2026-12-22"]); assert.equal(r[2].savedAt, Date.parse("2026-12-23T06:30:01Z"));
+  assert.deepEqual(dayReadings([], []), []); assert.deepEqual(dayReadings(null, null), []);
+  // Two scans on one day: the last one's numbers, and both rows.
+  const two = dayReadings([], [scans[0], { ...scans[0], id: "again", weight: 85.3, created_at: "2026-12-23T09:00:00Z" }]);
+  assert.equal(two.length, 1); assert.equal(two[0].weight, 85.3); assert.equal(two[0].rows.length, 2);
+  // A weigh-in later on a scan's day: the day's weight is the weigh-in's, the scan keeps its own.
+  const [d] = dayReadings([{ id: "w", date: "2026-12-23", weight: 84.9, created_at: "2026-12-23T20:00:00Z" }], [scans[0]]);
+  assert.deepEqual([d.weight, d.source, d.scanWeight, d.bodyFat, d.rows.length], [84.9, "manual", 85.1, 20.7, 2]);
+});
 test("mergeWeightSeries: on the same day the one saved last counts", () => {
+  assert.deepEqual(mergeWeightSeries([{ id: 1, date: "2026-12-23", weight: 85.1 }], [{ date: "2026-12-23", weight: 85.1 }]).map((p) => p.source), ["scan"]);   // the weigh-in saved with a scan
   const scan = { date: "2026-12-23", weight: 85.1, created_at: "2026-12-23T18:00:00Z" }, early = { id: 1, date: "2026-12-23", weight: 84.2, created_at: "2026-12-23T06:00:00Z" }, late = { id: 2, date: "2026-12-23", weight: 84.8, created_at: "2026-12-23T20:00:00Z" };
   const one = (w, s) => { const r = mergeWeightSeries(w, s); assert.equal(r.length, 1); return r[0].weight; };
   assert.equal(one([early], [scan]), 85.1); assert.equal(one([late, early], [scan]), 84.8); assert.equal(one([early, late], [scan]), 84.8);
@@ -742,7 +799,9 @@ test("mergeWeightSeries: on the same day the one saved last counts", () => {
 test("startReading: a stale reading never stands in for the start", () => {
   const goal = { start_date: "2026-12-22", created_at: "2026-12-22T08:00:00Z" };
   assert.equal(startReading([{ date: "2026-10-01", weight: 90 }, { date: "2026-12-29", weight: 84 }], "weight", goal).value, 84);
-  assert.equal(startReading([{ date: "2026-12-12", weight: 85 }, { date: "2026-12-24", weight: 84 }], "weight", goal).value, 84);   // within three days of the start
+  assert.equal(startReading([{ date: "2026-12-12", weight: 85 }, { date: "2026-12-24", weight: 84 }], "weight", goal).value, 85);   // the one from two days later doesn't take its place
+  assert.equal(startReading([{ date: "2026-12-07", weight: 85 }, { date: "2026-12-24", weight: 84 }], "weight", goal).value, 84);   // unless the last one was over two weeks old
+  assert.equal(startReading([{ date: "2026-11-20", weight: 85 }, { date: "2026-12-02", weight: 84 }], "weight", { start_date: "2026-12-01", created_at: "2026-12-22T08:00:00Z" }).value, 84);   // a start date in the past: the closest one
   assert.equal(startReading([], "weight", goal), null);
   assert.equal(startReading([{ date: "2026-10-01", weight: 90 }], "weight", null).value, 90);
 });

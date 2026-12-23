@@ -1,10 +1,10 @@
-// Body: weigh-ins, InBody scans and tape measurements — history, charts, delete.
+// Body: weigh-ins, InBody scans and tape measurements — history, charts, correct, delete.
 import React, { useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon, Seg, Spark, Empty } from "../ui.jsx";
 import { fmtDate, fmtNum, signed } from "../lib/i18n.js";
 import { sb, store } from "../lib/api.js";
-import { byDay, coerceNumber, mergeWeightSeries, withMuscleKg, weightTrend } from "../lib/core.js";
+import { coerceNumber, dayReadings, mergeWeightSeries, weightTrend } from "../lib/core.js";
 import PhotosTab from "./Photos.jsx";
 
 const ts = (d) => new Date(d + "T00:00:00").getTime();
@@ -28,7 +28,7 @@ function ShowMore({ list, limit = 8, render }) {
 }
 
 function WeightTab() {
-  const { t, lang, data, refresh, openSheet } = useApp();
+  const { t, lang, rtl, data, openSheet } = useApp();
   const series = mergeWeightSeries(data.weights, data.inbody);
   if (!series.length) {
     return <div className="card"><Empty icon="scale" title={t("noWeights")} text={t("noWeightsText")} action={<button className="btn primary" onClick={() => openSheet("weigh")}>{t("addWeigh")}</button>} /></div>;
@@ -37,7 +37,7 @@ function WeightTab() {
   const trend = weightTrend(series, Date.now(), 28);
   const target = coerceNumber(data.goal?.target_weight);
   const pts = series.filter((p) => ts(p.date) >= Date.now() - 120 * 86400000).map((p) => ({ t: ts(p.date), v: p.weight, date: p.date, kind: p.source === "scan" ? "scan" : "manual" }));
-  const history = [...series].reverse();
+  const history = dayReadings(data.weights, data.inbody).filter((r) => r.weight != null);
   return (
     <>
       <div className="card">
@@ -55,16 +55,16 @@ function WeightTab() {
           const d = prev ? +(w.weight - prev.weight).toFixed(2) : null;
           const goodDown = target == null || target < w.weight;
           return (
-            <div className="list-row" key={`${w.date}-${w.source}`}>
+            <button type="button" className="list-row" key={w.date} onClick={() => openSheet("reading", { date: w.date })}>
               <div>
                 <div className="strong">{fmtNum(w.weight, 2)} {t("kg")}</div>
                 <div className="small muted">{fmtDate(w.date, lang)}{w.source === "scan" ? ` · ${t("fromScan")}` : ""}</div>
               </div>
-              <div className="row" style={{ gap: 4 }}>
+              <div className="row" style={{ gap: 10 }}>
                 {d != null && d !== 0 && <span className="small strong" style={{ color: (d < 0) === goodDown ? "var(--ok)" : "var(--bad)" }}>{d < 0 ? "▼" : "▲"} {fmtNum(Math.abs(d), 2)}</span>}
-                {w.source === "manual" && w.id && <DeleteBtn label={fmtDate(w.date, lang)} onDelete={async () => { await sb.delete("weight_entries", w.id); await refresh(); }} />}
+                <Icon name="next" size={16} flip={rtl} color="var(--faint)" />
               </div>
-            </div>
+            </button>
           );
         }} />
       </div>
@@ -73,17 +73,17 @@ function WeightTab() {
 }
 
 function InbodyTab() {
-  const { t, lang, data, refresh, openSheet } = useApp();
-  const scans = withMuscleKg(data.inbody).filter((s) => s.date).sort((a, b) => byDay(b, a));
+  const { t, lang, rtl, data, openSheet } = useApp();
+  const scans = dayReadings(data.weights, data.inbody).filter((r) => r.scan);
   if (!scans.length) {
     return <div className="card"><Empty icon="body" title={t("noScans")} text={t("noScansText")} action={<button className="btn primary" onClick={() => openSheet("scan")}>{t("addScan")}</button>} /></div>;
   }
   const L = scans[0], P = scans[1];
-  const delta = (k) => (P && coerceNumber(L[k]) != null && coerceNumber(P[k]) != null ? +(coerceNumber(L[k]) - coerceNumber(P[k])).toFixed(1) : null);
+  const delta = (k) => (P && L[k] != null && P[k] != null ? +(L[k] - P[k]).toFixed(1) : null);
   const tiles = [
-    ["weight", t("mWeight"), fmtNum(L.weight, 2), "var(--accent)", null],
-    ["body_fat", t("mFat"), L.body_fat != null ? `${fmtNum(L.body_fat, 1)}%` : "—", "var(--fat)", -1],
-    ["muscle_kg", t("mMuscle"), L.muscle_kg != null ? fmtNum(L.muscle_kg, 1) : "—", "var(--muscle)", 1],
+    ["scanWeight", t("mWeight"), fmtNum(L.scanWeight, 2), "var(--accent)", null],
+    ["bodyFat", t("mFat"), L.bodyFat != null ? `${fmtNum(L.bodyFat, 1)}%` : "—", "var(--fat)", -1],
+    ["muscle", t("mMuscle"), L.muscle != null ? fmtNum(L.muscle, 1) : "—", "var(--muscle)", 1],
   ];
   return (
     <>
@@ -105,15 +105,15 @@ function InbodyTab() {
       </div>
       <div className="card flat">
         <ShowMore list={scans} render={(s) => (
-          <div className="list-row" key={s.id || s.date}>
+          <button type="button" className="list-row" key={s.date} onClick={() => openSheet("reading", { date: s.date })}>
             <div className="grow">
               <div className="strong">{fmtDate(s.date, lang, "long")}</div>
               <div className="small muted">
-                {fmtNum(s.weight, 2)} {t("kg")}{s.body_fat != null ? ` · ${fmtNum(s.body_fat, 1)}% ${t("fatShort")}` : ""}{s.muscle_kg != null ? ` · ${fmtNum(s.muscle_kg, 1)} ${t("kg")} ${t("muscleShort")}` : ""}
+                {fmtNum(s.scanWeight, 2)} {t("kg")}{s.bodyFat != null ? ` · ${fmtNum(s.bodyFat, 1)}% ${t("fatShort")}` : ""}{s.muscle != null ? ` · ${fmtNum(s.muscle, 1)} ${t("kg")} ${t("muscleShort")}` : ""}
               </div>
             </div>
-            {s.id && <DeleteBtn label={fmtDate(s.date, lang)} onDelete={async () => { await sb.delete("inbody_scans", s.id); await refresh(); }} />}
-          </div>
+            <Icon name="next" size={16} flip={rtl} color="var(--faint)" />
+          </button>
         )} />
       </div>
     </>

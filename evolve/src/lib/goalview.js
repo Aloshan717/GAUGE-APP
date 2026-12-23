@@ -1,0 +1,59 @@
+// What Home and the Goal page both say about the goal, in one place so they can't disagree.
+import { fmtDate, joinList } from "./i18n.js";
+import { arrival, addDays } from "./body.js";
+
+export const KEYS = ["weight", "bodyFat", "muscle"];
+export const LABEL = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
+const BUCKET = { "On track": "ok", "Target reached": "done", "Slightly behind": "warn", Behind: "bad", "Wrong direction": "bad", "Date passed": "bad", "Just started": "early" };
+const DAY = 86400000;
+const ms = (iso) => new Date(String(iso).slice(0, 10) + "T00:00:00").getTime();
+
+// Change since the reading before the latest one; green when it moves toward the goal.
+export function sinceLast(tr) {
+  const pts = tr?.points || [];
+  if (tr?.curr == null || tr?.prev == null || pts.length < 2) return null;
+  const d = Math.round((tr.curr - tr.prev) * 10) / 10;
+  const dir = Math.sign(tr.direction || 0);
+  const color = d === 0 || !dir ? "var(--sub)" : Math.sign(d) === dir ? "var(--ok)" : "var(--bad)";
+  return { d, date: pts[pts.length - 2].date, color };
+}
+
+// Is there a pace to speak of yet? Not in a goal's first weeks (see judgedFrom).
+export const judged = (tr) => !!tr?.pace && tr.pace.status !== "Just started";
+
+// The first day whose reading says something about the pace: two weeks in, or 15% of the
+// way when that is later (the same rule as computePace). null when the goal ends before it.
+export function judgedFrom(tr) {
+  if (!tr?.startDate || !tr?.targetDate) return null;
+  const date = addDays(tr.startDate, Math.max(14, Math.ceil(Math.round((ms(tr.targetDate) - ms(tr.startDate)) / DAY) * 0.15)));
+  return date < tr.targetDate ? date : null;
+}
+
+// How it is going, in a sentence, and when all targets are reached at today's pace.
+export function goalSummary({ tracks, goal, t, lang }) {
+  const on = KEYS.filter((k) => tracks[k]?.pace), early = on.filter((k) => !judged(tracks[k]));
+  if (on.length && early.length === on.length) {   // the first weeks: nothing to judge yet, and no reason to worry
+    const from = on.map((k) => judgedFrom(tracks[k])).filter(Boolean).sort().pop();
+    const first = on.every((k) => tracks[k].points.length < 2);
+    return { text: [first && t("sumFirst"), from ? t(first ? "sumFrom" : "sumCalm", { date: fmtDate(from, lang) }) : !first && t("sumEarly", { list: joinList(on.map((k) => t(LABEL[k])), t) })].filter(Boolean).join(" "), eta: "" };
+  }
+  const buckets = { done: [], ok: [], warn: [], bad: [], early: [] };
+  on.forEach((k) => buckets[BUCKET[tracks[k].pace.status] || "early"].push(t(LABEL[k])));
+  const text = [["done", "sumDone"], ["ok", "sumOk"], ["warn", "sumWarn"], ["bad", "sumBad"], ["early", "sumEarly"]]
+    .filter(([b]) => buckets[b].length).map(([b, key]) => t(key, { list: joinList(buckets[b], t) })).join(" ");
+
+  const arr = KEYS.filter((k) => tracks[k]?.target != null && tracks[k]?.curr != null).map((k) => arrival(tracks[k]));
+  if (!arr.length || !arr.every((a) => a && (a.reached || a.date))) return { text, eta: null };   // can't tell yet
+  const dates = arr.filter((a) => !a.reached).map((a) => a.date).sort(), last = dates[dates.length - 1];
+  if (!last || !goal?.target_date) return { text, eta: "" };
+  const diff = Math.round((new Date(last) - new Date(goal.target_date)) / DAY);
+  const when = Math.abs(diff) <= 3 ? t("etaOnTime") : diff > 0 ? t("etaLate", { n: diff }) : t("etaEarly", { n: -diff });
+  return { text, eta: t("etaAll", { date: fmtDate(last, lang), when }) };
+}
+
+// "77 days left", or that the date has passed. null without a date.
+export function daysLeft(goal, t, now = Date.now()) {
+  if (!goal?.target_date) return null;
+  const n = Math.ceil((ms(goal.target_date) - now) / DAY);
+  return { n, text: n < 0 ? t("datePassed") : n === 1 ? t("oneDayLeft") : t("daysLeft", { n }) };
+}

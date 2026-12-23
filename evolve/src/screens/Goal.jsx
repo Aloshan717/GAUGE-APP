@@ -4,7 +4,7 @@ import { useApp } from "../ctx.js";
 import { Icon, Seg, Note, DateInput, Sheet } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
 import { sb, store } from "../lib/api.js";
-import { saveScan } from "../lib/readings.js";
+import { readingProblem, saveScan } from "../lib/readings.js";
 import { coerceNumber, goalMuscleKg, musclePercent, countsFrom, goalTracks, normalizeDate } from "../lib/core.js";
 import { feasibility, consistency, goalDirection, localISO } from "../lib/body.js";
 import { weeklySets } from "../lib/plan.js";
@@ -99,9 +99,8 @@ export default function Goal() {
     if (!date || date <= localISO()) return fail(t("goalNeedDate"));
     if (start > localISO()) return fail(t("goalStartLate"));
     if (typed) {
-      const { sw, sf, sm } = first, off = (v, lo, hi) => v != null && (v < lo || v > hi);
-      if (sw == null) return fail(t("goalStartWeight"));
-      if (off(sw, 25, 350) || off(sf, 2, 75) || off(sm, 10, 200) || sm >= sw) return fail(t("goalStartOff"));
+      if (first.sw == null) return fail(t("goalStartWeight"));
+      if (readingProblem({ weight: first.sw, bodyFat: first.sf, muscleKg: first.sm })) return fail(t("goalStartOff"));
     }
     setSaving(true);
     // Typed starting numbers are a reading of the start day. Saved first: without them the goal isn't.
@@ -131,6 +130,16 @@ export default function Goal() {
     toast(t("goalSaved", { date: fmtDate(start, lang) }));
     window.scrollTo(0, 0);   // the new goal's progress starts at the top
     return true;
+  };
+
+  // "Start my goal from this reading": the same goal, counted from that day. With changes
+  // still unsaved in the form it joins them there; otherwise it is saved at once.
+  const startFrom = async (day) => {
+    if (unsaved) { setDraft((d) => ({ ...d, s: day, sw: null, sf: null, sm: null })); setTimeout(toSave, 0); return {}; }
+    const { goal_type, target_date, target_weight, target_body_fat, target_muscle_kg, target_muscle } = goal;
+    const r = await saveGoal({ goal_type, start_date: day, target_date, target_weight, target_body_fat, target_muscle_kg, target_muscle });
+    if (!r.error) toast(t("goalSaved", { date: fmtDate(day, lang) }));
+    return r;
   };
 
   const verdictText = (k, v) => {
@@ -166,7 +175,7 @@ export default function Goal() {
           </div>
         </div>
       )}
-      <GoalProgress onStart={(day) => { setDraft((d) => ({ ...d, s: day })); setTimeout(toSave, 0); }} />
+      <GoalProgress onStart={startFrom} />
       <NewReportCard />
       {goal && <div className="card-title" style={{ padding: "6px 2px 0" }}>{t("editGoal")}</div>}
       <Seg options={[["date", t("modeDate")], ["auto", t("modeAuto")]]} value={mode} onChange={setMode} label={t("goalTitle")} />

@@ -19,6 +19,8 @@ import ExerciseInfo from "./ExerciseInfo.jsx";
 import Summary from "./Summary.jsx";
 import Weekly from "./Weekly.jsx";
 import Weeks from "./Weeks.jsx";
+import Reading from "./Reading.jsx";
+import { readingProblem } from "../lib/readings.js";
 
 function DayPicker({ value, onChange }) {
   const { t } = useApp();
@@ -59,9 +61,11 @@ function WeighForm() {
   const [w, setW] = useState("");
   const [date, setDate] = useState(localISO());
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const save = async () => {
-    const v = coerceNumber(w);
-    if (!v || v < 25 || v > 350) return;
+    const v = coerceNumber(w), bad = readingProblem({ weight: v });
+    setErr(bad ? t(bad) : "");
+    if (bad) return;
     setBusy(true);
     const { error } = await sb.insert("weight_entries", { user_id: user.id, date, weight: v });
     setBusy(false);
@@ -72,6 +76,7 @@ function WeighForm() {
     <>
       <Field label={t("weightKg")}><input className="input" inputMode="decimal" autoFocus value={w} onChange={(e) => setW(e.target.value)} placeholder="85.1" /></Field>
       <Field label={t("date")}><DayPicker value={date} onChange={setDate} /></Field>
+      {err && <div className="err" role="alert">{err}</div>}
       <button className="btn primary lg" onClick={save} disabled={busy || !coerceNumber(w)}>{busy ? t("saving") : t("save")}</button>
       <div className="small muted">{t("weighTip")}</div>
     </>
@@ -275,11 +280,11 @@ function BurnForm({ ctx }) {
 
 const TITLES = {
   log: "logTitle", weigh: "weighTitle", measure: "measureTitle", fuel: "fuelSheet", burn: "burnSheet", sync: "syncTitle",
-  scan: "scanTitle", account: "accountSheet", invite: "inviteTitle", profile: "profileTitle", swap: "swapSheet", setup: "setupTitle", addEx: "addExTitle", exInfo: "exInfoTitle", summary: "sumTitle", weekly: "wkTitle", weeks: "wksTitle", foodlog: "flTitle",
+  scan: "scanTitle", account: "accountSheet", invite: "inviteTitle", profile: "profileTitle", swap: "swapSheet", setup: "setupTitle", addEx: "addExTitle", exInfo: "exInfoTitle", summary: "sumTitle", weekly: "wkTitle", weeks: "wksTitle", foodlog: "flTitle", reading: "rdTitle",
 };
 
 export default function Sheets() {
-  const { t, sheet, closeSheet, openSheet, rtl } = useApp();
+  const { t, lang, sheet, closeSheet, openSheet, rtl } = useApp();
   if (!sheet) return null;
   const back = sheet.fromLog ? () => openSheet(sheet.name === "sync" ? "burn" : "log")
     : sheet.fromAccount ? () => openSheet("account")
@@ -287,10 +292,10 @@ export default function Sheets() {
     : null;
   const body = {
     log: <LogMenu />, weigh: <WeighForm />, measure: <MeasureForm />, fuel: <FuelForm ctx={sheet} key={sheet.date || "today"} />, burn: <BurnForm ctx={sheet} key={sheet.date || "yesterday"} />, sync: <WatchSync />,
-    scan: <ScanForm />, account: <Account />, invite: <InviteForm />, profile: <ProfileForm />, swap: <SwapSheet ctx={sheet} />, setup: <Setup />, addEx: <AddExercise ctx={sheet} />, exInfo: <ExerciseInfo ctx={sheet} />, summary: <Summary ctx={sheet} />, weekly: <Weekly ctx={sheet} key={sheet.week?.key || "latest"} />, weeks: <Weeks />, foodlog: <FoodLog />,
+    scan: <ScanForm />, account: <Account />, invite: <InviteForm />, profile: <ProfileForm />, swap: <SwapSheet ctx={sheet} />, setup: <Setup />, addEx: <AddExercise ctx={sheet} />, exInfo: <ExerciseInfo ctx={sheet} />, summary: <Summary ctx={sheet} />, weekly: <Weekly ctx={sheet} key={sheet.week?.key || "latest"} />, weeks: <Weeks />, foodlog: <FoodLog />, reading: <Reading ctx={sheet} key={sheet.date} />,
   }[sheet.name];
   return (
-    <Sheet title={t(TITLES[sheet.name] || "logTitle")} onClose={closeSheet} onBack={back} closeLabel={t("close")} backLabel={t("back")} rtl={rtl}>
+    <Sheet title={t(TITLES[sheet.name] || "logTitle", { date: fmtDate(sheet.date, lang) })} onClose={closeSheet} onBack={back} closeLabel={t("close")} backLabel={t("back")} rtl={rtl}>
       {body}
     </Sheet>
   );

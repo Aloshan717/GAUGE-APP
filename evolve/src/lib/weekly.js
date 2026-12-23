@@ -10,7 +10,8 @@
 // to do next, goals first. And a calorie check-in: your real burn, measured
 // from what you ate and how your weight moved, and the calorie target that
 // matches your goal. The target in use only changes when you tap "Apply".
-import { byDay, coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, goalStartDate, goalTracks } from "./core.js";
+import { byDay, coerceNumber, countsFrom, normalizeDate, mergeWeightSeries, withMuscleKg, goalStartDate, goalTracks } from "./core.js";
+import { judged, judgedFrom } from "./goalview.js";
 import { addDays, adaptiveMaintenance, maintenance, dailyTargets, burnByDate, arrival, typicalMuscleRate, goalDirection } from "./body.js";
 import { BY_ID, MUSCLES, MUSCLE_NAMES, logExerciseId, logMuscle } from "./exercises.js";
 import { e1rm, liftHistory, recommend, muscleLoad, repsFor, volumeOf, weeksText } from "./train.js";
@@ -97,7 +98,9 @@ function trainingIn(data, week) {
 // goal needs from here (per week, to the target date) against your pace (the
 // trend of your readings), when you'd arrive at that pace — and what it takes:
 // the daily deficit the goal asks for vs the one you ran, and the muscle gain
-// that's realistic for you right now.
+// that's realistic for you right now. In a goal's first weeks its pace isn't judged, here as
+// on Home and the Goal page; `judge` is the day it will be, and `before` the goal's first day
+// when that came after the period.
 export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
   if (!goal?.target_date) return null;
   const end = t0(period.to) + DAY - 1;
@@ -105,7 +108,7 @@ export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
   const scans = upTo(data.inbody);
   const tracks = goalTracks({ goal, weights: upTo(data.weights), scans, now: end });
   const daysLeft = Math.round((t0(goal.target_date) - t0(period.key)) / DAY);
-  const rows = [];
+  const rows = [], began = countsFrom(goal, data.inbody), later = began && began > period.to ? began : null;
   for (const key of ["weight", "bodyFat", "muscle"]) {
     const tr = tracks[key];
     if (!tr || tr.target == null) continue;
@@ -121,6 +124,7 @@ export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
     const before = [...pts].reverse().find((p) => p.date < period.from && p.date >= addDays(period.from, -28));
     const change = before && last && last.date >= period.from ? +(coerceNumber(last[tr.field]) - coerceNumber(before[tr.field])).toFixed(1) : null;
     const status = a?.reached || Math.abs(left) < 0.2 ? "done"
+      : later || !judged(tr) ? "early"
       : pace == null ? "nodata"
       : pace * Math.sign(left) <= 0 ? "wrong"
       : need != null && Math.abs(pace) >= Math.abs(need) * 0.9 ? "ok" : "behind";
@@ -137,8 +141,10 @@ export function goalsIn({ data, period, goal, profile = {}, balance, adjust }) {
     muscle = { needWeek: by.muscle.need, typicalWeek: +week.toFixed(2), realistic: addDays(period.key, Math.ceil((by.muscle.left / week) * 7)) };
   }
   const inPeriod = (rows2) => (rows2 || []).filter((r) => { const d = normalizeDate(r?.date); return d && d >= period.from && d <= period.to; }).length;
+  const open = rows.filter((x) => x.status !== "done" && x.now != null);
   return {
-    rows, daysLeft, targetDate: goal.target_date,
+    rows, daysLeft, targetDate: goal.target_date, before: later,
+    judge: !later && open.length && open.every((x) => x.status === "early") ? open.map((x) => judgedFrom(tracks[x.key])).filter(Boolean).sort().pop() || null : null,
     deficitNeed: losing && adjust != null && adjust < 0 ? -adjust : null,   // what your goal takes off each day's burn
     deficitNow: balance ? -balance.kcal : null,                             // burned − eaten, a day, these two weeks
     muscle,
@@ -304,7 +310,7 @@ export function weekRecs(r, { profile = {}, data = {}, week } = {}) {
       energySaid = true;
     }
     const mu = by.muscle;
-    if (mu && mu.left > 0.2 && mu.status !== "ok" && mu.status !== "done") {
+    if (mu && mu.left > 0.2 && !["ok", "done", "early"].includes(mu.status)) {
       const perWeek = MUSCLES.map((m) => [m, (tr.muscles[m] || 0) / weeks]).filter(([m]) => m !== "Core" && m !== "Abs" && m !== "Traps");
       const low = perWeek.filter(([, s]) => s < 10).sort((a, b) => a[1] - b[1])[0];
       recs.push({ k: low ? "recMuscleLow" : "recMuscleGoal", p: { n: { signed: mu.need ?? 0, digits: 2 }, p: r.food.proteinTarget || "—", a: r.food.protein || "—", lm: low ? MUSCLE_NAMES[low[0]] || [low[0], low[0]] : "", ls: low ? Math.round(low[1]) : 0 }, kind: "train" });

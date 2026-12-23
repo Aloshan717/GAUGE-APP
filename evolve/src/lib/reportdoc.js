@@ -9,7 +9,7 @@ import { localISO } from "./body.js";
 import { MIN_LOGGED } from "./weekly.js";
 
 const GOAL_NAME = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
-const STATUS = { ok: ["stOk", "ok"], behind: ["stBehind", "warn"], wrong: ["stWrong", "bad"], done: ["stDone", "ok"], nodata: ["stNoData", null] };
+const STATUS = { ok: ["stOk", "ok"], behind: ["stBehind", "warn"], wrong: ["stWrong", "bad"], done: ["stDone", "ok"], nodata: ["stNoData", null], early: ["stEarly", null] };
 
 const KIND_ICON = { train: "train", food: "flame", up: "bolt", stall: "repeat", sync: "watch", good: "check" };
 // Keep a number expression in one piece, left to right, inside Arabic text.
@@ -49,15 +49,17 @@ export function reportDoc(r, { t, lang, name }) {
   if (G) {
     blocks.push({ type: "h2", text: t("rpGoals"), icon: "goal" });
     blocks.push({ type: "p", text: t("rpGoalsLine", { d: Math.max(0, G.daysLeft), date: fmtDate(G.targetDate, lang, "long") }) });
+    if (G.before) blocks.push({ type: "p", text: t("rpBefore", { date: fmtDate(G.before, lang) }) });
+    else if (G.judge) blocks.push({ type: "p", text: t("sumCalm", { date: fmtDate(G.judge, lang) }) });
     const u = (x) => (x.unit === "%" ? "%" : ` ${kg}`);
     const val = (v, x) => (v == null ? "—" : `${fmtNum(v, 1)}${x.unit === "%" ? "%" : ""}`);
     const wk = (v, x) => (v == null ? "—" : `${signedIso(v, 2)}${u(x)}`);
     blocks.push({
       type: "table",
       cols: [{ h: t("rpColGoal"), w: 1.2 }, { h: t("rpColNowTarget"), w: 1.45, end: true }, { h: t("rpColNeed"), w: 1.2, end: true }, { h: t("rpColPace"), w: 1.2, end: true }, { h: t("rpColStatus"), w: 1.15, end: true }],
-      rows: G.rows.map((x) => [t(GOAL_NAME[x.key]), `${val(x.now, x)} ${arrow} ${val(x.target, x)}`, wk(x.need, x), wk(x.pace, x), { text: t(STATUS[x.status][0]), tone: STATUS[x.status][1] }]),
+      rows: G.rows.map((x) => [t(GOAL_NAME[x.key]), `${val(x.now, x)} ${arrow} ${val(x.target, x)}`, wk(x.need, x), wk(x.pace, x), G.before ? "—" : { text: t(STATUS[x.status][0]), tone: STATUS[x.status][1] }]),
     });
-    const eta = G.rows.filter((x) => x.status !== "done" && x.status !== "nodata").map((x) => (x.eta
+    const eta = G.rows.filter((x) => !["done", "nodata", "early"].includes(x.status)).map((x) => (x.eta
       ? t("rpEtaItem", { m: t(GOAL_NAME[x.key]), date: fmtDate(x.eta, lang), when: x.late > 3 ? t("rpLate", { n: x.late }) : x.late < -3 ? t("rpEarly", { n: -x.late }) : t("rpOnTime") })
       : t("rpEtaNever", { m: t(GOAL_NAME[x.key]) })));
     if (eta.length) blocks.push({ type: "p", text: t("rpEta", { list: eta.join(lang === "ar" ? "، " : "; ") }) });

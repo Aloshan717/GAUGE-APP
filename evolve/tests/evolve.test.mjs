@@ -343,6 +343,12 @@ test("coach: no food logged recently → ask to log", () => {
   const tips = coachTips({ goal, body, targets: { direction: "lose", ratePct: 0.75, protein: 175 }, tracks: {}, days: [], weights, scans, now: NOW });
   assert.ok(tips.some((t) => t.key === "logFood"));
 });
+test("coach: a goal's first weeks get no pace tip; a weight going up is not called losing slowly", () => {
+  const day = (n) => new Date(NOW - n * 86400000).toISOString().slice(0, 10), up = [[14, 84], [7, 84.6], [0, 85.1]].map(([n, weight]) => ({ date: day(n), weight }));
+  const keys = (status) => coachTips({ goal, body, targets: { direction: "lose", ratePct: 0.75, protein: 175 }, tracks: { weight: { pace: { status } } }, days: [], weights: up, scans: [], now: NOW }).map((t) => t.key);
+  assert.ok(!keys("Just started").some((k) => ["slower", "notLosing", "faster", "onTrack"].includes(k)), keys("Just started").join());
+  assert.ok(keys("Behind").includes("notLosing") && !keys("Behind").includes("slower"), keys("Behind").join());
+});
 test("local date is the phone's calendar day", () => {
   assert.equal(localISO(new Date(2026, 0, 5, 1, 30)), "2026-01-05");
 });
@@ -1112,6 +1118,29 @@ test("two-week report, led by the goals: needed vs actual pace, status, the defi
   }
 });
 
+test("two-week report: a goal's first weeks are not judged, the same as on the Goal page", () => {
+  const goal = { id: "g", start_date: "2026-12-22", created_at: "2026-12-22T18:40:00Z", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65 };
+  const scan = (date, weight, body_fat, smm_kg, created_at) => ({ id: `s${date}`, date, weight, body_fat, smm_kg, created_at });
+  const inbody = [scan("2026-11-25", 83.7, 19.9, 63.7, "2026-11-25T18:00:00Z"), scan("2026-12-20", 84, 20.1, 63.8, "2026-12-23T06:30:00Z"), scan("2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T06:15:00Z")];
+  const data = { days: [], weights: [], inbody, logs: [], sessions: [], goal };
+  const at = (today) => weeklyReport({ week: reportPeriod(today), data, profile: { sex: "m" }, body: { weight: 85.1 }, current: 2400, protein: 175, targetFor: () => ({ kcal: 2400, live: false }), adjust: -280 });
+  const T = (r, lang = "en") => docText(reportDoc(r, { t: makeT(lang), lang, name: "" }));
+  // The two weeks it began in (13–26 Dec): weight and fat went up, and nothing is called wrong yet.
+  const now = at("2026-12-27");
+  assert.deepEqual(now.goals.rows.map((x) => x.status), ["early", "early", "early"]);
+  assert.deepEqual([now.goals.before, now.goals.judge], [null, "2027-01-03"]);
+  assert.ok(T(now).includes("your pace is judged from 3 Jan") && T(now).includes("Too early") && !/Wrong way|Behind|At your current pace/.test(T(now)), T(now).slice(0, 900));
+  assert.ok(!now.recs.some((x) => ["recWrongWay", "recMuscleLow", "recMuscleGoal"].includes(x.k)), now.recs.map((x) => x.k).join());
+  // The two weeks before it (29 Nov – 12 Dec).
+  const old = at("2026-12-23");
+  assert.equal(old.goals.before, "2026-12-20"); assert.equal(old.goals.judge, null);
+  assert.ok(T(old).includes("Your goal began on 20 Dec, after these two weeks") && !/Wrong way|Behind|On track|Too early|At your current pace/.test(T(old)), T(old).slice(0, 900));
+  assert.ok(T(old, "ar").includes("الهدف بدأ 20 ديسمبر"));
+  // Four weeks later there is a pace to judge.
+  const later = weeklyReport({ week: reportPeriod("2027-01-24"), data: { ...data, inbody: [...inbody, scan("2027-01-20", 85.6, 20.9, 64.2, "2027-01-20T18:00:00Z")] }, profile: { sex: "m" }, body: { weight: 85.6 }, current: 2400, protein: 175, targetFor: () => ({ kcal: 2400, live: false }), adjust: -280 });
+  assert.deepEqual(later.goals.rows.map((x) => x.status), ["wrong", "wrong", "behind"], JSON.stringify(later.goals.rows)); assert.equal(later.goals.judge, null);
+});
+
 // ── Every text exists in both languages ──
 test("every t(\"key\") used in the app exists in English and Arabic", () => {
   const files = [];
@@ -1123,7 +1152,7 @@ test("every t(\"key\") used in the app exists in English and Arabic", () => {
   // Keys built at runtime
   ["plStep1", "plStep2", "plStep3", "plNext1", "plNext2", "plNext3", "plFoot1", "plFoot2", "plFoot3",
    "rec_up", "rec_set", "rec_swap", ...["up", "easy", "set", "setBody", "jump", "swap"].map((k) => `recT_${k}`), "recTaken", "recSkip",
-   ...["onTrack", "slower", "faster", "gainSlow", "gainFast", "muscleDown", "protein", "logFood", "rescan"].map((k) => `tip_${k}`),
+   ...["onTrack", "slower", "notLosing", "faster", "gainSlow", "gainFast", "muscleDown", "protein", "logFood", "rescan"].map((k) => `tip_${k}`),
    "painShoulder", "painBack", "painKnee", "painWrist", "pr_weight", "pr_e1rm", "pr_reps", "sumMore", "sumLess", "ph_front", "ph_side", "ph_back", "ciWhyDown", "ciWhyUp", "ciNeedFood", "ciNeedWeight", "ciEarly", "ciNoGoal", "easy", "ok", "hard", "waist", "chest", "hips", "arms", "thighs",
    "mWeight", "mFat", "mMuscle", "goalLose", "goalGain", "goalRecomp", "goalMaintain", "tagOk", "tagWarn", "tagBad", "tagDone",
   ].forEach((k) => keys.add(k));

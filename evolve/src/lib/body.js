@@ -366,13 +366,14 @@ export function coachTips({ goal, body, targets, tracks, days, weights, scans, n
   const dir = targets?.direction;
   const trend = weightTrend(mergeWeightSeries(weights, scans), now, 21);
   const step = (gapKgWeek) => clamp(round((Math.abs(gapKgWeek) * KCAL_PER_KG) / 7, 50), 100, 300);
+  const early = tracks?.weight?.pace?.status === "Just started";   // a goal's first weeks: no pace to judge yet
 
-  if (trend && dir === "lose") {
+  if (trend && !early && dir === "lose") {
     const planned = -(body.weight * (targets.ratePct || 0.75)) / 100;
-    if (trend.kgPerWeek > planned + 0.15) tips.push({ key: "slower", params: { kcal: step(trend.kgPerWeek - planned), rate: Math.abs(trend.kgPerWeek) } });
+    if (trend.kgPerWeek > planned + 0.15) tips.push({ key: trend.kgPerWeek > -0.05 ? "notLosing" : "slower", params: { kcal: step(trend.kgPerWeek - planned), rate: Math.abs(trend.kgPerWeek) } });
     else if (trend.kgPerWeek < -(body.weight * 1.1) / 100) tips.push({ key: "faster", params: { kcal: step(trend.kgPerWeek - planned) } });
   }
-  if (trend && dir === "gain") {
+  if (trend && !early && dir === "gain") {
     const planned = (body.weight * (targets.ratePct || 0.35)) / 100;
     if (trend.kgPerWeek < planned - 0.1) tips.push({ key: "gainSlow", params: { kcal: step(planned - trend.kgPerWeek) } });
     else if (trend.kgPerWeek > planned * 2 + 0.1) tips.push({ key: "gainFast", params: { kcal: step(trend.kgPerWeek - planned) } });
@@ -396,6 +397,6 @@ export function coachTips({ goal, body, targets, tracks, days, weights, scans, n
   const lastScan = body.scan?.date;
   if (!lastScan || now - t0(lastScan) > 28 * DAY) tips.push({ key: "rescan", params: { days: lastScan ? Math.floor((now - t0(lastScan)) / DAY) : null } });
 
-  if (!tips.length) tips.push({ key: "onTrack", params: {} });
+  if (!tips.length && !early) tips.push({ key: "onTrack", params: {} });
   return tips.slice(0, 3);
 }

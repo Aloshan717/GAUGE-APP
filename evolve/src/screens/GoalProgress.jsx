@@ -1,33 +1,21 @@
-// Goal page, top («دفتر» style): one sentence on how it's going, a chart per
-// metric (what you did vs. the dotted line the plan draws from start to goal),
-// then three columns: where you are, the change since your last entry, a bar from
-// start to goal with today's plan as a tick, and the status.
+// Goal page, top («دفتر» style): one sentence on how it's going, a chart per metric (what
+// you did vs. the dotted line the plan draws from start to goal), three columns (where you
+// are, the change since your last entry, a bar from start to goal, what's left), and the
+// readings behind it all: tap one to correct it, delete it or start from it.
 import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
-import { fmtDate, fmtNum, joinList } from "../lib/i18n.js";
-import { arrival } from "../lib/body.js";
-import { coerceNumber, scansBefore } from "../lib/core.js";
+import { Icon } from "../ui.jsx";
+import { fmtDate, fmtNum } from "../lib/i18n.js";
+import { coerceNumber, dayReadings } from "../lib/core.js";
+import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft } from "../lib/goalview.js";
 
-const KEYS = ["weight", "bodyFat", "muscle"];
-const LABEL = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
 const SHORT = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscleShort" };
-const BUCKET = { "On track": "ok", "Target reached": "done", "Slightly behind": "warn", Behind: "bad", "Wrong direction": "bad", "Date passed": "bad", "Just started": "early" };
 const STATUS = {
   "On track": ["gsOk", "var(--ok)"], "Target reached": ["stDone", "var(--ok)"], "Slightly behind": ["stSlight", "var(--warn)"],
-  Behind: ["stBehind", "var(--bad)"], "Wrong direction": ["stWrong", "var(--bad)"], "Date passed": ["datePassed", "var(--bad)"], "Just started": ["stEarly", "var(--sub)"],
+  Behind: ["stBehind", "var(--bad)"], "Wrong direction": ["stWrong", "var(--bad)"], "Date passed": ["datePassed", "var(--bad)"],
 };
 const DAY = 86400000;
 const ms = (iso) => new Date(String(iso).slice(0, 10) + "T00:00:00").getTime();
-
-// Change since the entry before the latest one; green when it moves toward the goal.
-export function sinceLast(tr) {
-  const pts = tr?.points || [];
-  if (tr?.curr == null || tr?.prev == null || pts.length < 2) return null;
-  const d = Math.round((tr.curr - tr.prev) * 10) / 10;
-  const dir = Math.sign(tr.direction || 0);
-  const color = d === 0 || !dir ? "var(--sub)" : Math.sign(d) === dir ? "var(--ok)" : "var(--bad)";
-  return { d, date: pts[pts.length - 2].date, color };
-}
 
 // A few round numbers for the side of the chart.
 function ticks(lo, hi) {
@@ -38,19 +26,19 @@ function ticks(lo, hi) {
   return out;
 }
 
+const SO_FAR = 0.42;   // the part of the chart the readings get in the first weeks
+
 function Chart({ tr, k, unit }) {
   const { t, lang } = useApp();
   const rtl = lang === "ar";
-  const W = 350, H = 196, L = 30, R = 6, T = 26, B = 22;
+  const W = 350, H = 206, L = 30, R = 6, T = 28, B = 30;
   const field = tr.field;
   // The readings since the goal began. The one it starts from may be a few days
   // older; it is drawn on the start date, so the chart begins with the goal.
   const startT = tr.startDate ? ms(tr.startDate) : null;
   let pts = (tr.points || []).map((p) => ({ t: Math.max(ms(p.date), startT ?? 0), v: coerceNumber(p[field]), date: p.date, scan: k !== "weight" || p.source === "scan" })).filter((p) => p.v != null);
-  // The last InBody scan before today's reading, for the little note on the weight chart.
-  const scan = k === "weight" ? [...pts].reverse().find((q, i) => i > 0 && q.scan) : null;
   // Many readings: one dot a week (the week's last) so daily weigh-ins don't pile up; the latest always shows.
-  if (pts.length > 8) {
+  if (pts.length > 14) {
     const first = pts[0], last = pts[pts.length - 1], wk = new Map();
     pts.forEach((p) => { const w = Math.floor((p.t - first.t) / (7 * DAY)); if (w > 0) wk.set(w, p); });
     pts = [first, ...wk.values()];
@@ -58,35 +46,69 @@ function Chart({ tr, k, unit }) {
   }
   if (!pts.length) return <div className="small muted" style={{ padding: "20px 0", textAlign: "center" }}>{t("noTrend")}</div>;
 
+  const first = pts[0], last = pts[pts.length - 1];
   const hasPlan = tr.target != null && tr.targetDate && tr.start != null && startT != null;
-  const endT = tr.targetDate ? ms(tr.targetDate) : pts[pts.length - 1].t;
-  const t0 = Math.min(pts[0].t, startT ?? pts[0].t), t1 = Math.max(endT, pts[pts.length - 1].t, t0 + DAY);
+  const endT = tr.target != null && tr.targetDate ? ms(tr.targetDate) : last.t;
+  const t0 = Math.min(first.t, startT ?? first.t), t1 = Math.max(endT, last.t, t0 + DAY);
   const vals = [...pts.map((p) => p.v), ...(tr.target != null ? [tr.target] : []), ...(tr.start != null ? [tr.start] : [])];
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.08 || 1;
   lo -= pad; hi += pad;
-  const x = (tt) => L + 6 + ((tt - t0) / (t1 - t0)) * (W - L - R - 12);
+  // A goal lasts months: its first weeks would be a sliver at the edge, and a one-kilo change a
+  // vertical line. So the readings get two fifths of the chart until they fill that much by
+  // themselves, and the dotted line shows the way from the latest one to the goal; the dates
+  // underneath say which part is which. After that the dotted line is the plan from the start.
+  const early = last.t > t0 && (last.t - t0) / (t1 - t0) < SO_FAR, ahead = early || last === first;
+  const at = (tt) => (!early ? (tt - t0) / (t1 - t0) : tt <= last.t ? (SO_FAR * (tt - t0)) / (last.t - t0) : SO_FAR + ((1 - SO_FAR) * (tt - last.t)) / (t1 - last.t));
+  const x = (tt) => L + 6 + at(tt) * (W - L - R - 12);
   const y = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
-  const last = pts[pts.length - 1];
   // Arabic labels read right to left; anchors are given as the side the text grows from.
   const anc = (side) => ((side === "left") !== rtl ? "start" : "end");
   const dir = rtl ? "rtl" : "ltr";
   const val = (v) => `${fmtNum(v, 1)}${unit === "%" ? "%" : ` ${t("kg")}`}`;
-  const noteX = scan && Math.max(x(scan.t) - 16, L + 52), side = scan && noteX > x(scan.t) ? 1 : -1;
   const down = tr.target != null && tr.start != null ? tr.target < tr.start : (tr.direction || 0) < 0;
 
-  // Month names along the bottom, never touching.
-  const months = [];
+  const gx = x(endT), gy = tr.target != null ? y(tr.target) : null;
+
+  // Numbers on the first and the latest dot, and on those between when there's room, on the
+  // side the line leaves free. The latest one stands toward the open part of the chart, and
+  // above the flag when the two would meet.
+  const nums = pts.map((q, i) => {
+    const a = pts[i - 1], b = pts[i + 1];
+    if (!b && a) {
+      const xx = x(q.t), edge = xx > W - 60, up = y(q.v) - 11;
+      const meets = down && gy != null && Math.abs(xx - gx) < 40 && up > gy - 24 && up < gy + 14;
+      return { q, now: true, x: xx + (edge ? 6 : -4), y: !down ? y(q.v) + 22 : meets ? gy - 27 : up, anchor: edge ? "end" : "start" };
+    }
+    if (a && (pts.length > 5 || x(q.t) - x(a.t) < 30 || x(b.t) - x(q.t) < 30)) return null;
+    const under = b ? b.v > q.v && !(a && a.v < q.v) : !down;
+    return { q, now: !b, x: Math.max(x(q.t), L + 12), y: y(q.v) + (under ? 19 : -11), anchor: "middle" };
+  }).filter(Boolean);
+
+  // Along the bottom: the days of the first and latest reading in the first weeks, then month names, never touching.
+  const marks = [];
+  if (early || pts.length === 1) { marks.push({ xx: L + 1, left: true, label: fmtDate(first.date, lang) }); if (early) marks.push({ xx: x(last.t), label: fmtDate(last.date, lang) }); }
+  let lastX = marks.length ? (early ? x(last.t) : L + 26) + 16 : -99;
   const d = new Date(t0); d.setDate(1); d.setHours(0, 0, 0, 0);
   if (d.getTime() < t0) d.setMonth(d.getMonth() + 1);
-  let lastX = -99;
   for (; d.getTime() <= t1; d.setMonth(d.getMonth() + 1)) {
     const xx = x(d.getTime());
-    if (xx - lastX < 46 || xx > W - 20) continue;
-    months.push({ xx, label: new Intl.DateTimeFormat(rtl ? "ar" : "en-GB", { month: rtl ? "long" : "short" }).format(d) });
+    if (xx - lastX < 46 || xx > W - 20 || (early && d.getTime() <= last.t)) continue;
+    marks.push({ xx, label: new Intl.DateTimeFormat(rtl ? "ar" : "en-GB", { month: rtl ? "long" : "short" }).format(d) });
     lastX = xx;
   }
-  const gx = x(endT), gy = tr.target != null ? y(tr.target) : null;
+  const plan = hasPlan && [[x(ahead ? last.t : startT), y(ahead ? last.v : tr.start)], [gx, gy]];
+  // Once the chart has room, a note on the last InBody scan before today's reading, under or
+  // over the line, wherever nothing runs through it; nowhere free, no note.
+  const scan = k === "weight" && !early && pts.length > 5 ? [...pts].reverse().find((q, i) => i > 0 && q.scan) : null;
+  const note = scan && (down ? [1, -1] : [-1, 1]).map((v) => {
+    const xx = Math.max(x(scan.t) - 16, L + 52);
+    return { v, x: xx, y: y(scan.v) + (v > 0 ? 38 : -30), side: xx > x(scan.t) ? 1 : -1 };
+  }).find((n) => n.y > 12 && n.y < H - B && ![pts.map((q) => [x(q.t), y(q.v)]), plan || []].some((ln) => ln.slice(1).some(([bx, by], i) => {
+    const [ax, ay] = ln[i];
+    for (let s = 0; s <= 1; s += 0.04) { const px = ax + (bx - ax) * s, py = ay + (by - ay) * s; if (Math.abs(px - n.x) < 42 && py > n.y - 12 && py < n.y + 5) return true; }
+    return false;
+  })));
 
   return (
     <div className="gp-chart ltr">
@@ -97,18 +119,17 @@ function Chart({ tr, k, unit }) {
             <text x="0" y={y(v) + 4} className="gp-ax">{fmtNum(v, 1)}</text>
           </g>
         ))}
-        {months.map((m) => <text key={m.label} x={m.xx} y={H - 3} textAnchor="middle" className="gp-mo" direction={dir}>{m.label}</text>)}
-        {/* The plan: a straight dotted line from the start to the goal */}
-        {hasPlan && <line x1={x(startT)} y1={y(tr.start)} x2={gx} y2={gy} stroke="var(--plan)" strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
-        {/* In the first week the readings stand close together, so the line between them stays light */}
-        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth={last.t - pts[0].t < 7 * DAY ? 1 : 2} strokeOpacity={last.t - pts[0].t < 7 * DAY ? 0.5 : 1} strokeLinejoin="round" />}
-        {pts.map((q, i) => (i === pts.length - 1
+        {marks.map((m) => <text key={m.label} x={m.xx} y={H - 4} textAnchor={m.left ? anc("left") : "middle"} className="gp-mo" direction={dir}>{m.label}</text>)}
+        {plan && <line x1={plan[0][0]} y1={plan[0][1]} x2={gx} y2={gy} stroke="var(--plan)" strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
+        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" />}
+        {pts.map((q) => (q === last
           ? <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="5" fill="var(--plan)" stroke="var(--bg)" strokeWidth="2" />
           : <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="3" fill="var(--bg)" stroke="var(--text)" strokeWidth="1.4" />))}
-        {scan && (
+        {nums.map((n) => <text key={n.q.t} x={n.x} y={n.y} textAnchor={n.anchor} className={`gp-pt${n.now ? " now" : ""}`}>{fmtNum(n.q.v, 1)}</text>)}
+        {note && (
           <g>
-            <line x1={x(scan.t) + 2 * side} y1={y(scan.v) + (down ? 6 : -6)} x2={x(scan.t) + 14 * side} y2={y(scan.v) + (down ? 26 : -26)} stroke="var(--sub)" strokeWidth="0.8" />
-            <text x={noteX} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
+            <line x1={x(scan.t) + 2 * note.side} y1={y(scan.v) + 6 * note.v} x2={x(scan.t) + 14 * note.side} y2={y(scan.v) + 26 * note.v} stroke="var(--sub)" strokeWidth="0.8" />
+            <text x={note.x} y={note.y} textAnchor="middle" className="gp-note" direction={dir}>{`InBody${rtl ? "\u200f" : ""} · ${fmtDate(scan.date, lang)}`}</text>
           </g>
         )}
         {/* The goal: a flag where the plan ends */}
@@ -124,25 +145,55 @@ function Chart({ tr, k, unit }) {
   );
 }
 
-// The readings this goal counts, with their dates: the first, then the latest ones.
-function Readings({ tr, unit, onStart }) {
-  const { t, lang, data } = useApp();
-  const pts = tr.points || [], shown = pts.length > 4 ? [pts[0], null, ...pts.slice(-3)] : pts;
-  const before = scansBefore(data.goal, data.inbody).slice(-2);
-  if (!pts.length) return null;
+// From start to goal: the start line, a dot where you are, the goal at the far end. Moved the
+// wrong way, the dot stands behind the start line.
+function Way({ p, color, plan }) {
+  if (!p) return <span className="gp-way" aria-hidden="true" />;
+  const pos = p.away ? -1 : Math.round(p.progress);
   return (
-    <div className="gp-reads">
-      <ol aria-label={t("gcReads")}>
-        {shown.map((p, i) => (p
-          ? <li key={p.date}><b className="ltr">{fmtNum(p[tr.field], 1)}{unit}</b><span>{fmtDate(p.date, lang)}</span></li>
-          : <li key="more" aria-hidden="true"><b>…</b></li>))}
-      </ol>
-      {before.length > 0 && (
-        <div className="gp-before">
-          <span>{t("gcBefore")}</span>
-          {before.map((d) => <button key={d} type="button" className="chip sm" onClick={() => onStart(d)}>{fmtDate(d, lang)}</button>)}
-        </div>
-      )}
+    <span className="gp-way" aria-hidden="true" style={{ "--c": color }}>
+      <span className="in">
+        {pos > 0 && <i className="go" style={{ width: `${pos}%` }} />}
+        {pos < 0 && <i className="off" />}
+        <i className="line" />
+        {plan && p.elapsed != null && <i className="tick" style={{ insetInlineStart: `${Math.round(p.elapsed)}%` }} />}
+        <i className="dot" style={{ insetInlineStart: pos < 0 ? "calc(6px - var(--back))" : `${pos}%` }} />
+      </span>
+    </span>
+  );
+}
+
+// The readings this goal counts, one row a day: the newest three and the ones it starts from
+// (all with a tap). Below them, dimmed, the last two from just before it.
+function Readings({ onStart }) {
+  const { t, lang, rtl, data, derived, openSheet } = useApp();
+  const { tracks } = derived;
+  const [all, setAll] = useState(false);
+  const rows = useMemo(() => dayReadings(data.weights, data.inbody), [data.weights, data.inbody]);
+  const starts = Object.fromEntries(KEYS.map((k) => [k, tracks[k]?.points[0]?.date])), from = Object.values(starts).filter(Boolean).sort()[0];
+  if (!from) return null;
+  const isStart = (r) => KEYS.some((k) => starts[k] === r.date);
+  const counted = rows.filter((r) => r.date >= from), few = all || counted.length <= 6;
+  const shown = few ? counted : counted.filter((r, i) => i < 3 || isStart(r));
+  const before = rows.filter((r) => r.date < from && (ms(from) - ms(r.date)) / DAY <= 14).slice(0, 2);
+  const row = (r, old) => (
+    <button key={r.date} type="button" className={`gl-row${old ? " old" : ""}`} onClick={() => openSheet("reading", { date: r.date, onStart })}>
+      <span className="gl-d">{fmtDate(r.date, lang)}{!old && isStart(r) && <small>{t("gcStartLbl")}</small>}</span>
+      {[["weight", r.weight], ["bodyFat", r.bodyFat], ["muscle", r.muscle]].map(([k, v]) => (
+        <span key={k} className="gl-n ltr">{v == null ? "–" : `${fmtNum(v, 1)}${k === "bodyFat" ? "%" : ""}`}</span>
+      ))}
+      <Icon name="next" size={14} flip={rtl} color="var(--faint)" />
+    </button>
+  );
+  return (
+    <div className="gl">
+      <div className="gl-row head"><b>{t("gcReads")}</b>{KEYS.map((k) => <span key={k}>{t(SHORT[k])}</span>)}<i /></div>
+      {shown.slice(0, few ? undefined : 3).map((r) => row(r))}
+      {!few && <button type="button" className="gl-more" onClick={() => setAll(true)}>{t("gcAll", { n: counted.length })}</button>}
+      {!few && shown.slice(3).map((r) => row(r))}
+      {before.length > 0 && <div className="gl-sep">{t("gcOld")}</div>}
+      {before.map((r) => row(r, true))}
+      <p className="gl-hint">{t("gcTap")}</p>
     </div>
   );
 }
@@ -153,25 +204,10 @@ export default function GoalProgress({ onStart }) {
   const [tab, setTab] = useState("weight");
   const goal = data.goal;
   const unitOf = (k) => (k === "bodyFat" ? "%" : t("kg"));
-
   const summary = useMemo(() => {
-    const buckets = { ok: [], done: [], warn: [], bad: [], early: [] };
-    KEYS.forEach((k) => { const p = tracks[k]?.pace; if (p) buckets[BUCKET[p.status] || "early"].push(t(LABEL[k])); });
-    const head = [["done", "sumDone"], ["ok", "sumOk"], ["warn", "sumWarn"], ["bad", "sumBad"], ["early", "sumEarly"]]
-      .filter(([b]) => buckets[b].length).map(([b, key]) => t(key, { list: joinList(buckets[b], t) })).join(" ");
-    const arr = KEYS.filter((k) => tracks[k]?.target != null && tracks[k]?.curr != null).map((k) => arrival(tracks[k]));
-    let eta = "";
-    if (arr.length && arr.every((a) => a && (a.reached || a.date))) {
-      const dates = arr.filter((a) => !a.reached).map((a) => a.date).sort();
-      if (dates.length && goal?.target_date) {
-        const lastD = dates[dates.length - 1];
-        const diff = Math.round((new Date(lastD) - new Date(goal.target_date)) / DAY);
-        const when = Math.abs(diff) <= 3 ? t("etaOnTime") : diff > 0 ? t("etaLate", { n: diff }) : t("etaEarly", { n: -diff });
-        eta = t("etaAll", { date: fmtDate(lastD, lang), when });
-      }
-    }
-    return [head, eta].filter(Boolean).join(" ");
-  }, [tracks, goal?.target_date, lang, t]);
+    const s = goalSummary({ tracks, goal, t, lang }), left = daysLeft(goal, t);
+    return [left && `${left.text}.`, s.text, s.eta].filter(Boolean).join(" ");
+  }, [tracks, goal, lang, t]);
 
   if (!goal) return null;
   const tr = tracks[tab];
@@ -187,18 +223,14 @@ export default function GoalProgress({ onStart }) {
       <div className="gp-legend">
         <span><i className="l-act" />{t("gcActual")}</span>
         <span><i className="l-plan" />{t("gcPlan")}</span>
-        <span><i className="l-now" />{t("gcPlanToday")}</span>
+        {KEYS.some((k) => judged(tracks[k])) && <span><i className="l-now" />{t("gcPlanToday")}</span>}
       </div>
-      {tr && <Readings tr={tr} unit={tab === "bodyFat" ? "%" : ""} onStart={onStart} />}
       <div className="gp-cols">
         {KEYS.map((k) => {
-          const x = tracks[k];
-          const ch = sinceLast(x);
-          const p = x?.pace;
-          const [sKey, sBase] = p ? STATUS[p.status] || ["stEarly", "var(--sub)"] : [null, "var(--sub)"];
-          // Moved away from the goal: a striped bar and by how much, even when it's early.
-          const away = p?.away || 0, early = sKey === "stEarly";
-          const sColor = away && early ? "var(--warn)" : sBase;
+          const x = tracks[k], ch = sinceLast(x), p = x?.pace;
+          // The first two weeks say how much is left; after that, how it's going.
+          const [sKey, color] = (judged(x) && STATUS[p.status]) || [null, p?.away ? "var(--warn)" : "var(--ok)"];
+          const u = k === "bodyFat" ? "%" : ` ${t("kg")}`;
           return (
             <button key={k} type="button" className="gp-col" aria-pressed={tab === k} onClick={() => setTab(k)}>
               <span className="gp-l">{t(SHORT[k])}</span>
@@ -206,19 +238,17 @@ export default function GoalProgress({ onStart }) {
               <span className="gp-ch" title={ch ? fmtDate(ch.date, lang) : undefined}>
                 {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? t("gcFirst") : t("noReading")}
               </span>
-              <span className="gp-bar">
-                <span className={`fill${away ? " away" : ""}`} style={{ width: `${p ? Math.min(100, Math.round(away ? p.awayPct : p.progress)) : 0}%`, "--c": sColor }} />
-                {p?.elapsed != null && <span className="tick" style={{ insetInlineStart: `${Math.round(p.elapsed)}%` }} />}
-              </span>
+              <Way p={p} color={color} plan={judged(x)} />
               <span className="gp-ends">
                 <span>{t("gcStartLbl")} <b className="ltr">{x?.start != null ? fmtNum(x.start, 1) : "—"}</b></span>
                 <span>{t("gcGoalLbl")} <b className="ltr">{x?.target != null ? fmtNum(x.target, 1) : "—"}</b></span>
               </span>
-              {sKey && <span className="gp-st" style={{ color: sColor }}>{away && early ? t("gcAway", { v: `${fmtNum(away, 1)}${k === "bodyFat" ? "%" : ` ${t("kg")}`}` }) : early && x.points.length < 2 ? t("gcWait") : t(sKey)}</span>}
+              {p && <span className="gp-st" style={{ color: sKey ? color : "var(--sub)" }}>{sKey ? t(sKey) : t("gcToGo", { v: `${fmtNum(p.remaining, 1)}${u}` })}</span>}
             </button>
           );
         })}
       </div>
+      <Readings onStart={onStart} />
     </section>
   );
 }

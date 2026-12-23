@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon, Ring } from "../ui.jsx";
 import { fmtDate, fmtNum, joinList, burnLine } from "../lib/i18n.js";
+import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft } from "../lib/goalview.js";
 import { localISO, addDays, dayRow, arrival } from "../lib/body.js";
 import { coerceNumber } from "../lib/core.js";
 import { MealChips } from "../sheets/Sheets.jsx";
@@ -22,23 +23,8 @@ const STATUS_COLOR = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", 
 const paceColor = (p) => {
   if (!p) return null;
   if (p.color !== "neutral") return p.color;
-  if (p.away) return "warn";
   return !p.elapsed || p.progress / p.elapsed >= 0.95 ? "ok" : "warn";
 };
-const BUCKET = { "On track": "ok", "Target reached": "done", "Slightly behind": "warn", Behind: "bad", "Wrong direction": "bad", "Date passed": "bad", "Just started": "early" };
-const LABEL = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
-const DAY = 86400000;
-
-// Change since the reading before the latest one; green when it moves toward the goal.
-function sinceLast(tr) {
-  const pts = tr?.points || [];
-  if (tr?.curr == null || tr?.prev == null || pts.length < 2) return null;
-  const d = Math.round((tr.curr - tr.prev) * 10) / 10;
-  const dir = Math.sign(tr.direction || 0);
-  const color = d === 0 || !dir ? "var(--sub)" : Math.sign(d) === dir ? "var(--ok)" : "var(--bad)";
-  return { d, date: pts[pts.length - 2].date, color };
-}
-
 
 // The ring around what's left to eat: slow, layered colour that keeps moving.
 function KcalRing({ value, label, over }) {
@@ -58,7 +44,7 @@ export default function Home() {
   const { t, lang, data, derived, openSheet, setTab, trainSession, setTrainSession } = useApp();
   const { tracks, targets } = derived;
   const goal = data.goal;
-  const keys = ["weight", "bodyFat", "muscle"];
+  const keys = KEYS;
   const unitOf = (k) => (k === "bodyFat" ? "%" : t("kg"));
 
   // ── Goal card ──
@@ -72,25 +58,9 @@ export default function Home() {
       </div>
     );
   } else {
-    const daysLeft = goal.target_date ? Math.ceil((new Date(goal.target_date + "T00:00:00") - Date.now()) / DAY) : null;
+    const left = daysLeft(goal, t);
     const dirName = { lose: "goalLose", gain: "goalGain", recomp: "goalRecomp", maintain: "goalMaintain" }[targets?.direction || "maintain"];
-    const buckets = { ok: [], done: [], warn: [], bad: [], early: [] };
-    keys.forEach((k) => { const p = tracks[k]?.pace; if (p) buckets[BUCKET[p.status] || "early"].push(t(LABEL[k])); });
-    const summary = [["done", "sumDone"], ["ok", "sumOk"], ["warn", "sumWarn"], ["bad", "sumBad"], ["early", "sumEarly"]]
-      .filter(([b]) => buckets[b].length).map(([b, key]) => t(key, { list: joinList(buckets[b], t) })).join(" ");
-
-    // When will all targets be reached at today's pace?
-    const arr = keys.filter((k) => tracks[k]?.target != null && tracks[k]?.curr != null).map((k) => arrival(tracks[k]));
-    let eta = t("etaUnknown");
-    if (arr.length && arr.every((a) => a && (a.reached || a.date))) {
-      const dates = arr.filter((a) => !a.reached).map((a) => a.date).sort();
-      if (dates.length && goal.target_date) {
-        const last = dates[dates.length - 1];
-        const diff = Math.round((new Date(last) - new Date(goal.target_date)) / DAY);
-        const when = Math.abs(diff) <= 3 ? t("etaOnTime") : diff > 0 ? t("etaLate", { n: diff }) : t("etaEarly", { n: -diff });
-        eta = t("etaAll", { date: fmtDate(last, lang), when });
-      } else if (!dates.length) eta = "";
-    }
+    const { text: summary, eta: when } = goalSummary({ tracks, goal, t, lang }), eta = when ?? t("etaUnknown");
 
     // One date under the rings for the ▼▲ changes ("your previous reading" when they differ).
     const chDates = [...new Set(keys.map((k) => sinceLast(tracks[k])?.date).filter(Boolean))];
@@ -100,12 +70,12 @@ export default function Home() {
       <div className="card">
         <div className="row between">
           <span className="col" style={{ gap: 0 }}><span className="card-title">{t("progressTitle")}</span><span className="small sub">{t(dirName)}</span></span>
-          {daysLeft != null && <span className={`tag ${daysLeft < 0 ? "bad" : "ok"}`}>{daysLeft < 0 ? t("datePassed") : daysLeft === 1 ? t("oneDayLeft") : t("daysLeft", { n: daysLeft })}</span>}
+          {left && <span className={`tag ${left.n < 0 ? "bad" : "ok"}`}>{left.text}</span>}
         </div>
         <div className="rings">
           {keys.map((k) => {
             const tr = tracks[k];
-            const p = tr?.pace;
+            const p = tr?.pace, early = !judged(tr);
             const has = tr?.curr != null;
             const ch = sinceLast(tr);
             // Inside the ring: where you are, and under it where you're heading.
@@ -113,13 +83,15 @@ export default function Home() {
             const toward = tr?.target != null ? <><span aria-hidden="true">{lang === "ar" ? "←" : "→"}</span> {fmtNum(tr.target, 1)} {unitOf(k)}</> : unitOf(k);
             return (
               <div className="ring-col" key={k}>
-                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.away ? p.awayPct : p?.progress} back={!!p?.away} time={p ? p.elapsed ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
+                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.progress} time={p && !early ? p.elapsed ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
                 <span className="row small strong" style={{ gap: 5, color: "var(--text2)", whiteSpace: "nowrap" }}><span className="dot" style={{ background: COLOR[k] }} />{t(LABEL[k])}</span>
                 {p && (
                   <span className="ring-pct">
-                    <span className="sr-only">{t("legendActual")} </span><b className="ltr" style={{ color: STATUS_COLOR[paceColor(p)] }}>{p.away ? `−${Math.round(p.awayPct)}` : Math.round(p.progress)}%</b>
+                    <span className="sr-only">{t("legendActual")} </span>
+                    {early ? <b style={{ color: "var(--sub)" }}>{t("gcToGo", { v: `${fmtNum(p.remaining, 1)}${k === "bodyFat" ? "%" : ` ${unitOf(k)}`}` })}</b>
+                      : <b className="ltr" style={{ color: STATUS_COLOR[paceColor(p)] }}>{Math.round(p.progress)}%</b>}
                     {/* The plan shows as the grey ring only; screen readers still hear it. */}
-                    <span className="sr-only"> · {t("legendPlanned")} {Math.round(p.elapsed ?? 0)}%</span>
+                    {!early && <span className="sr-only"> · {t("legendPlanned")} {Math.round(p.elapsed ?? 0)}%</span>}
                   </span>
                 )}
                 {ch ? (
@@ -129,10 +101,12 @@ export default function Home() {
             );
           })}
         </div>
-        {/* Outer ring and its % = where you are on the way; inner grey ring = where the plan has you by today. */}
+        {/* Outer ring and its % = where you are on the way; inner grey ring = where the plan has you by today (once the pace is judged). */}
         <div className="legend">
-          <span><span style={{ width: 14, height: 5, borderRadius: 3, background: "var(--accent)" }} />{t("legendActual")}</span>
-          <span><span style={{ width: 14, height: 4, borderRadius: 2, background: "var(--sub)" }} />{t("legendPlanned")}</span>
+          {keys.some((k) => judged(tracks[k])) && <>
+            <span><span style={{ width: 14, height: 5, borderRadius: 3, background: "var(--accent)" }} />{t("legendActual")}</span>
+            <span><span style={{ width: 14, height: 4, borderRadius: 2, background: "var(--sub)" }} />{t("legendPlanned")}</span>
+          </>}
           {chCaption && <span>{chCaption}</span>}
         </div>
         {(summary || eta) && (
