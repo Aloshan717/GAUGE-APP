@@ -1,6 +1,6 @@
 // Core logic tests carried over from Gauge.
 import assert from "node:assert/strict";
-import { openingDate,
+import { countsFrom, scansBefore,
   coerceNumber, normalizeDate, extractJSON, parseScanResponse,
   mergeWeightSeries, chartLabels, computePace, analyseMetric, calcCalories,
   averageDailyBurn, weekSummary,
@@ -692,36 +692,39 @@ test("newestGoal: the goal saved last is the one in use, whatever order the rows
   assert.equal(newestGoal([bare(old), bare(now)]).id, 2); assert.equal(newestGoal([bare(old), now]).id, 2); assert.equal(newestGoal([old, bare(now)]).id, 2);
   assert.equal(newestGoal([]), null); assert.equal(newestGoal(null), null);
 });
-test("goalTracks: the numbers entered right after saving a goal are its starting point", () => {
+test("goalTracks: whatever is entered for a goal shows in it (the 20 Dec scan)", () => {
   const goal = { start_date: "2026-12-22", created_at: "2026-12-22T18:40:00Z", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65 };
   const row = (date, weight, body_fat, smm_kg, created_at) => ({ date, weight, body_fat, smm_kg, created_at });
-  const old = [row("2026-12-18", 83.8, 19.9, 63.7), row("2026-12-22", 84, 20.1, 63.8, "2026-12-22T09:00:00Z")];
-  const next = row("2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T05:00:00Z");
-  const weighed = (date, weight, created_at) => ({ date, weight, created_at });
-  const run = (scans, weights = [], day = "2026-12-23", g = goal) => goalTracks({ goal: g, scans, weights, now: Date.parse(`${day}T12:00:00Z`) });
-  const starts = (t) => [t.weight.start, t.bodyFat.start, t.muscle.start];
+  const old = row("2026-12-14", 83.8, 19.9, 63.7, "2026-12-14T09:00:00Z"), first = row("2026-12-22", 84, 20.1, 63.8, "2026-12-22T17:00:00Z"), next = row("2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T05:00:00Z");
+  const late = row("2026-12-20", 84.6, 20.4, 63.9, "2026-12-23T09:00:00Z");
+  const run = (scans, g = goal) => goalTracks({ goal: g, scans, weights: scans.map((s) => ({ date: s.date, weight: s.weight, created_at: s.created_at })), now: Date.parse("2026-12-23T12:00:00Z") });
+  const starts = (t) => [t.weight.start, t.bodyFat.start, t.muscle.start], days = (t) => t.weight.points.map((p) => p.date.slice(8)).join(" ");
 
-  // Before those numbers: the scan of the start day. After them: they are the start, not a day's progress.
-  assert.deepEqual(starts(run(old, [], "2026-12-22")), [84, 20.1, 63.8]);
-  const t = run([...old, next], [weighed("2026-12-23", 85.1, "2026-12-23T05:00:01Z")]);
-  assert.deepEqual(starts(t), [85.1, 20.7, 64.1]);
-  for (const k of ["weight", "bodyFat", "muscle"]) { assert.equal(t[k].points.length, 1); assert.equal(t[k].prev, null); assert.equal(t[k].pace.away, 0); assert.equal(t[k].startDate, "2026-12-23"); }
-  assert.deepEqual(starts(run([next, ...old])), [85.1, 20.7, 64.1]);   // whatever order the rows come in
-  // Later readings count from there; an ordinary weigh-in never moves the start.
-  const on = run([...old, next, row("2027-01-05", 84.4, 20.2, 64.3, "2027-01-05T05:00:00Z")], [weighed("2026-12-24", 84.9, "2026-12-24T05:00:00Z")], "2027-01-05");
-  assert.deepEqual(starts(on), [85.1, 20.7, 64.1]); assert.ok(on.weight.pace.progress > 20);
-  assert.equal(run(old, [weighed("2026-12-23", 83.6, "2026-12-23T05:00:00Z")]).weight.start, 84);
-  // Two days in, a scan is a reading like any other. Saved before the goal, it isn't its opening either.
-  assert.equal(openingDate(goal, [row("2026-12-24", 85, 20, 64, "2026-12-24T05:00:00Z")]), null);
-  assert.equal(openingDate(goal, old), null); assert.equal(openingDate(null, old), null);
+  // The next day's scan never hides the start day's reading.
+  const t = run([old, first, next]);
+  assert.deepEqual(starts(t), [84, 20.1, 63.8]); assert.equal(days(t), "22 23"); assert.equal(t.weight.pace.away, 1.1);
+  // Entered later, taken two days before the start: the goal counts from it, and the ones after it stay.
+  for (const scans of [[old, first, next, late], [late, next, first, old]]) {
+    const u = run(scans); assert.deepEqual(starts(u), [84.6, 20.4, 63.9]); assert.equal(days(u), "20 22 23"); assert.equal(u.weight.startDate, "2026-12-20"); assert.equal(u.weight.pace.away, 0.5);
+  }
+  assert.equal(countsFrom(goal, [old, first, next, late]), "2026-12-20");
+  // From before the goal was saved, or older than two weeks: left out, as asked for when a goal changes.
+  assert.equal(countsFrom(goal, [old, first, next]), "2026-12-22"); assert.equal(countsFrom(goal, [{ ...late, date: "2026-12-07" }]), "2026-12-22"); assert.equal(countsFrom(goal, [{ ...late, date: "2026-12-08" }]), "2026-12-08");
+  // Choosing the start date again (a goal saved after the scan) decides.
+  const again = { ...goal, created_at: "2026-12-23T10:00:00Z" };
+  assert.equal(countsFrom(again, [late]), "2026-12-22"); assert.equal(countsFrom({ ...again, start_date: "2026-12-20" }, [late]), "2026-12-20");
+  assert.deepEqual(starts(run([old, first, next, late], { ...again, start_date: "2026-12-20" })), [84.6, 20.4, 63.9]);
+  // What isn't counted is offered, newest two weeks only. Without save times nothing is guessed.
+  assert.deepEqual(scansBefore(again, [old, first, next, late]), ["2026-12-14", "2026-12-20"]); assert.deepEqual(scansBefore(goal, [old, first, next, late]), ["2026-12-14"]);
+  assert.equal(countsFrom(goal, [{ ...late, created_at: undefined }]), "2026-12-22"); assert.deepEqual(scansBefore(goal, [{ ...late, created_at: undefined }]), ["2026-12-20"]);
+  assert.equal(countsFrom(null, [late]), null); assert.deepEqual(scansBefore(null, [late]), []);
+  // No reading on the start day itself: the one a day later is the start.
+  assert.equal(run([old, next]).weight.start, 85.1); assert.equal(run([old, next]).weight.points.length, 1);
   // Entered again to correct it: the one saved last.
-  const fixed = row("2026-12-23", 84.9, 20.5, 64, "2026-12-23T06:00:00Z");
-  assert.deepEqual(starts(run([fixed, next, ...old])), [84.9, 20.5, 64]); assert.equal(run([fixed, next, ...old]).weight.points.length, 1);
+  const fixed = row("2026-12-22", 84.9, 20.5, 64, "2026-12-23T06:00:00Z");
+  assert.deepEqual(starts(run([fixed, next, first])), [84.9, 20.5, 64]); assert.equal(days(run([fixed, next, first])), "22 23");
   // A start date in the past, with the numbers of that day typed afterwards.
-  const past = { ...goal, start_date: "2026-12-01" };
-  assert.deepEqual(starts(run([...old, row("2026-12-01", 86, 21.5, 63.2, "2026-12-23T05:00:00Z")], [], "2026-12-23", past)), [86, 21.5, 63.2]);
-  // A goal without a save time goes by the days.
-  assert.equal(run([...old, { ...next, created_at: null }], [], "2026-12-23", { ...goal, created_at: null }).weight.start, 85.1);
+  assert.deepEqual(starts(run([old, first, row("2026-12-01", 86, 21.5, 63.2, "2026-12-23T05:00:00Z")], { ...goal, start_date: "2026-12-01" })), [86, 21.5, 63.2]);
 });
 test("pace: moving away from the target has a size", () => {
   const p = (curr, now = "2026-12-24", start = 84, target = 82.4) => computePace({ curr, start, target, startDate: "2026-12-22", targetDate: "2027-03-10", goodDirection: Math.sign(target - start), now: Date.parse(`${now}T12:00:00Z`) });

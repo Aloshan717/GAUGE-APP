@@ -6,7 +6,7 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { fmtDate, fmtNum, joinList } from "../lib/i18n.js";
 import { arrival } from "../lib/body.js";
-import { coerceNumber } from "../lib/core.js";
+import { coerceNumber, scansBefore } from "../lib/core.js";
 
 const KEYS = ["weight", "bodyFat", "muscle"];
 const LABEL = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscle" };
@@ -49,8 +49,8 @@ function Chart({ tr, k, unit }) {
   let pts = (tr.points || []).map((p) => ({ t: Math.max(ms(p.date), startT ?? 0), v: coerceNumber(p[field]), date: p.date, scan: k !== "weight" || p.source === "scan" })).filter((p) => p.v != null);
   // The last InBody scan before today's reading, for the little note on the weight chart.
   const scan = k === "weight" ? [...pts].reverse().find((q, i) => i > 0 && q.scan) : null;
-  // One dot a week (the week's last reading) so daily weigh-ins don't pile up; the latest always shows.
-  if (pts.length > 1) {
+  // Many readings: one dot a week (the week's last) so daily weigh-ins don't pile up; the latest always shows.
+  if (pts.length > 8) {
     const first = pts[0], last = pts[pts.length - 1], wk = new Map();
     pts.forEach((p) => { const w = Math.floor((p.t - first.t) / (7 * DAY)); if (w > 0) wk.set(w, p); });
     pts = [first, ...wk.values()];
@@ -100,8 +100,8 @@ function Chart({ tr, k, unit }) {
         {months.map((m) => <text key={m.label} x={m.xx} y={H - 3} textAnchor="middle" className="gp-mo" direction={dir}>{m.label}</text>)}
         {/* The plan: a straight dotted line from the start to the goal */}
         {hasPlan && <line x1={x(startT)} y1={y(tr.start)} x2={gx} y2={gy} stroke="var(--plan)" strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
-        {/* Readings less than a week apart aren't joined: over months, that line would stand upright */}
-        {pts.length > 1 && last.t - pts[0].t >= 7 * DAY && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" />}
+        {/* In the first week the readings stand close together, so the line between them stays light */}
+        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth={last.t - pts[0].t < 7 * DAY ? 1 : 2} strokeOpacity={last.t - pts[0].t < 7 * DAY ? 0.5 : 1} strokeLinejoin="round" />}
         {pts.map((q, i) => (i === pts.length - 1
           ? <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="5" fill="var(--plan)" stroke="var(--bg)" strokeWidth="2" />
           : <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="3" fill="var(--bg)" stroke="var(--text)" strokeWidth="1.4" />))}
@@ -124,7 +124,30 @@ function Chart({ tr, k, unit }) {
   );
 }
 
-export default function GoalProgress() {
+// The readings this goal counts, with their dates: the first, then the latest ones.
+function Readings({ tr, unit, onStart }) {
+  const { t, lang, data } = useApp();
+  const pts = tr.points || [], shown = pts.length > 4 ? [pts[0], null, ...pts.slice(-3)] : pts;
+  const before = scansBefore(data.goal, data.inbody).slice(-2);
+  if (!pts.length) return null;
+  return (
+    <div className="gp-reads">
+      <ol aria-label={t("gcReads")}>
+        {shown.map((p, i) => (p
+          ? <li key={p.date}><b className="ltr">{fmtNum(p[tr.field], 1)}{unit}</b><span>{fmtDate(p.date, lang)}</span></li>
+          : <li key="more" aria-hidden="true"><b>…</b></li>))}
+      </ol>
+      {before.length > 0 && (
+        <div className="gp-before">
+          <span>{t("gcBefore")}</span>
+          {before.map((d) => <button key={d} type="button" className="chip sm" onClick={() => onStart(d)}>{fmtDate(d, lang)}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function GoalProgress({ onStart }) {
   const { t, lang, data, derived } = useApp();
   const { tracks } = derived;
   const [tab, setTab] = useState("weight");
@@ -166,6 +189,7 @@ export default function GoalProgress() {
         <span><i className="l-plan" />{t("gcPlan")}</span>
         <span><i className="l-now" />{t("gcPlanToday")}</span>
       </div>
+      {tr && <Readings tr={tr} unit={tab === "bodyFat" ? "%" : ""} onStart={onStart} />}
       <div className="gp-cols">
         {KEYS.map((k) => {
           const x = tracks[k];

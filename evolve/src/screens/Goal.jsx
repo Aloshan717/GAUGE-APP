@@ -5,7 +5,7 @@ import { Icon, Seg, Note, DateInput, Sheet } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
 import { sb, store } from "../lib/api.js";
 import { saveScan } from "../lib/readings.js";
-import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks, openingDate, normalizeDate } from "../lib/core.js";
+import { coerceNumber, goalMuscleKg, musclePercent, countsFrom, goalTracks, normalizeDate } from "../lib/core.js";
 import { feasibility, consistency, goalDirection, localISO } from "../lib/body.js";
 import { weeklySets } from "../lib/plan.js";
 import { reportPeriod } from "../lib/weekly.js";
@@ -51,7 +51,7 @@ export default function Goal() {
 
   // A changed goal is a new goal: it starts today unless you pick another day, and
   // readings from before its start no longer count. An untouched one keeps its start.
-  const today0 = localISO(), oldStart = openingDate(goal, data.inbody) || goalStartDate(goal);
+  const today0 = localISO(), oldStart = countsFrom(goal, data.inbody);
   const was = fromGoal();
   const changed = !goal || mode === "auto" || draft.d !== was.d || ["w", "f", "m"].some((k) => num(draft[k]) !== num(was[k]));
   const start = draft.s || (changed ? today0 : oldStart || today0);
@@ -166,7 +166,7 @@ export default function Goal() {
           </div>
         </div>
       )}
-      <GoalProgress />
+      <GoalProgress onStart={(day) => { setDraft((d) => ({ ...d, s: day })); setTimeout(toSave, 0); }} />
       <NewReportCard />
       {goal && <div className="card-title" style={{ padding: "6px 2px 0" }}>{t("editGoal")}</div>}
       <Seg options={[["date", t("modeDate")], ["auto", t("modeAuto")]]} value={mode} onChange={setMode} label={t("goalTitle")} />

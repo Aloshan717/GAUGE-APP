@@ -3,8 +3,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
-import { makeT } from "./lib/i18n.js";
-import { goalTracks, newestGoal } from "./lib/core.js";
+import { fmtDate, makeT } from "./lib/i18n.js";
+import { countsFrom, goalStartDate, goalTracks, newestGoal } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { Icon, Logo } from "./ui.jsx";
@@ -17,7 +17,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.21.0";
+export const VERSION = "1.21.1";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, days: [], profile: null, plan: null, planRow: null };
@@ -101,7 +101,7 @@ export default function App() {
 
   // toast("Saved") or toast("Added", { label: "Undo", run }) — the action keeps it up longer.
   const toast = useCallback((msg, action) => { setToastMsg(action ? { msg, action } : msg); }, []);
-  useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(""), toastMsg.action ? 6000 : 3200); return () => clearTimeout(id); }, [toastMsg]);
+  useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(""), toastMsg.action ? 6000 : Math.min(8000, Math.max(3200, toastMsg.length * 75))); return () => clearTimeout(id); }, [toastMsg]);
   useEffect(() => { setNotify((m) => setToastMsg(m)); }, []);
 
   // Session from an email link
@@ -167,6 +167,7 @@ export default function App() {
     const goal = Array.isArray(goals) ? newestGoal(goals) : undefined;
     if (n < loadRef.current.shown) return goal;
     loadRef.current.shown = n;
+    loadRef.current.last = goal && Array.isArray(inbody) ? { goal, inbody } : null;
     const rows = (r, prev) => (Array.isArray(r) ? r : prev);
     const evMissing = [days, profiles, plans].some((r) => !Array.isArray(r) && isMissingTable(r));
     setSetupMissing(evMissing);
@@ -189,6 +190,14 @@ export default function App() {
     });
     return goal;
   }, [t]);
+
+  // What to say once a reading is saved: also whether the goal counts it.
+  const savedReading = useCallback((date) => {
+    const { goal, inbody } = loadRef.current.last || {}, from = countsFrom(goal, inbody);
+    if (!from || date > from) return t("saved");
+    if (date < from) return t("savedBefore", { date: fmtDate(from, lang) });
+    return from < goalStartDate(goal) ? t("savedCounts", { date: fmtDate(from, lang) }) : t("saved");
+  }, [t, lang]);
 
   // Save a goal and put it to use: shown at once, then read back from the server to
   // be sure it is the one in use everywhere. { error } says why when it isn't.
@@ -288,7 +297,7 @@ export default function App() {
 
   const ctx = {
     t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, saveProfile, setupMissing,
-    tab, setTab, leaveRef, openSheet, closeSheet, sheet, toast, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
+    tab, setTab, leaveRef, openSheet, closeSheet, sheet, toast, savedReading, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };
 

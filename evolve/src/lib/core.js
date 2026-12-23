@@ -679,15 +679,25 @@ export const byDay = (a, b) => {
   return x < y ? -1 : x > y ? 1 : (Date.parse(a.created_at || "") || 0) - (Date.parse(b.created_at || "") || 0);
 };
 
-// A scan taken on a goal's first day or the day after, once the goal is saved, is
-// where the goal starts: nobody changes in a day, so it isn't progress. Its date, or null.
-export function openingDate(goal, scans) {
-  const start = goalStartDate(goal);
-  if (!start) return null;
-  const noon = (date) => Date.parse(`${date}T12:00:00Z`), saved = Date.parse(goal.created_at || "") || noon(start);
-  const at = (s) => Date.parse(s.created_at || "") || noon(normalizeDate(s.date));
-  const first = (scans || []).filter((s) => { const d = normalizeDate(s?.date); return d && d >= start && noon(d) - noon(start) <= DAY_MS && at(s) > saved; });
-  return first.length ? normalizeDate(first.reduce((a, b) => (at(b) >= at(a) ? b : a)).date) : null;
+// The day a goal counts from: its start date. A scan entered after the goal was saved,
+// but taken up to two weeks before that date, belongs to it too: the goal then counts
+// from that scan. Whatever is entered for a goal shows in it.
+const BEFORE_START = 14;
+export function countsFrom(goal, scans) {
+  const start = goalStartDate(goal), saved = Date.parse(goal?.created_at || "");
+  if (!start || !saved) return start;
+  return (scans || []).reduce((from, s) => {
+    const d = normalizeDate(s?.date);
+    return d && d < from && dayMs(start) - dayMs(d) <= BEFORE_START * DAY_MS && Date.parse(s.created_at || "") > saved ? d : from;
+  }, start);
+}
+
+// Scans from the two weeks before the goal's first day: not counted, but offered as its start.
+export function scansBefore(goal, scans) {
+  const from = countsFrom(goal, scans);
+  if (!from) return [];
+  const days = (scans || []).map((s) => normalizeDate(s?.date)).filter((d) => d && d < from && dayMs(from) - dayMs(d) <= BEFORE_START * DAY_MS);
+  return [...new Set(days)].sort();
 }
 
 // The reading a goal starts from: the one closest to its start date. Once a goal
@@ -708,8 +718,7 @@ export function startReading(series, field, goal) {
 // ─── GOAL PROGRESS (one source for every screen) ────────────────────────────
 // Weight, body fat and Muscle Mass progress against the goal. Today's rings and
 // pace bars and the InBody tab all read this, so they can never disagree.
-// - Start value: the scan the goal opens with (see openingDate), or else the
-//   reading closest to its start date (see startReading).
+// - Start value: the reading closest to the day it counts from (see countsFrom, startReading).
 // - `points` holds that reading and the ones after it: nothing from before the goal
 //   counts. `history` holds every reading, for the two-week report.
 // - Pace clock starts at the goal start, or at that first reading if it came later.
@@ -720,7 +729,7 @@ export function goalTracks({ goal, weights, scans, now = Date.now() }) {
   const scanSeries = withMuscleKg(scans)
     .filter((s) => normalizeDate(s?.date))
     .sort(byDay);
-  const goalStart = goalStartDate(goal), opening = openingDate(goal, scans);
+  const goalStart = countsFrom(goal, scans), counted = goal && { ...goal, start_date: goalStart };
   const latestWeight = weightSeries.length ? weightSeries[weightSeries.length - 1].weight : null;
 
   const track = (key, label, unit, series, field, target, direction) => {
@@ -733,8 +742,7 @@ export function goalTracks({ goal, weights, scans, now = Date.now() }) {
       pts = same;
     }
     pts = pts.filter((p, i) => normalizeDate(pts[i + 1]?.date) !== normalizeDate(p.date));   // one a day: the last saved
-    const open = opening && pts.find((p) => normalizeDate(p.date) === opening);
-    const base = open ? { date: opening, value: coerceNumber(open[field]) } : startReading(pts, field, goal);
+    const base = startReading(pts, field, counted);
     const history = pts;
     if (base && goalStart) pts = pts.filter((p) => normalizeDate(p.date) >= base.date);
     const last = pts[pts.length - 1], prev = pts[pts.length - 2];
