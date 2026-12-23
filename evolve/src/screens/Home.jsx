@@ -22,6 +22,7 @@ const STATUS_COLOR = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", 
 const paceColor = (p) => {
   if (!p) return null;
   if (p.color !== "neutral") return p.color;
+  if (p.away) return "warn";
   return !p.elapsed || p.progress / p.elapsed >= 0.95 ? "ok" : "warn";
 };
 const BUCKET = { "On track": "ok", "Target reached": "done", "Slightly behind": "warn", Behind: "bad", "Wrong direction": "bad", "Date passed": "bad", "Just started": "early" };
@@ -112,11 +113,11 @@ export default function Home() {
             const toward = tr?.target != null ? <><span aria-hidden="true">{lang === "ar" ? "←" : "→"}</span> {fmtNum(tr.target, 1)} {unitOf(k)}</> : unitOf(k);
             return (
               <div className="ring-col" key={k}>
-                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.progress} time={p ? p.elapsed ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
+                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.away ? p.awayPct : p?.progress} back={!!p?.away} time={p ? p.elapsed ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
                 <span className="row small strong" style={{ gap: 5, color: "var(--text2)", whiteSpace: "nowrap" }}><span className="dot" style={{ background: COLOR[k] }} />{t(LABEL[k])}</span>
                 {p && (
                   <span className="ring-pct">
-                    <span className="sr-only">{t("legendActual")} </span><b style={{ color: STATUS_COLOR[paceColor(p)] }}>{Math.round(p.progress)}%</b>
+                    <span className="sr-only">{t("legendActual")} </span><b className="ltr" style={{ color: STATUS_COLOR[paceColor(p)] }}>{p.away ? `−${Math.round(p.awayPct)}` : Math.round(p.progress)}%</b>
                     {/* The plan shows as the grey ring only; screen readers still hear it. */}
                     <span className="sr-only"> · {t("legendPlanned")} {Math.round(p.elapsed ?? 0)}%</span>
                   </span>

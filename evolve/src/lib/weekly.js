@@ -10,7 +10,7 @@
 // to do next, goals first. And a calorie check-in: your real burn, measured
 // from what you ate and how your weight moved, and the calorie target that
 // matches your goal. The target in use only changes when you tap "Apply".
-import { coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, goalStartDate, goalTracks } from "./core.js";
+import { byDay, coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, goalStartDate, goalTracks } from "./core.js";
 import { addDays, adaptiveMaintenance, maintenance, dailyTargets, burnByDate, arrival, typicalMuscleRate, goalDirection } from "./body.js";
 import { BY_ID, MUSCLES, MUSCLE_NAMES, logExerciseId, logMuscle } from "./exercises.js";
 import { e1rm, liftHistory, recommend, muscleLoad, repsFor, volumeOf, weeksText } from "./train.js";
@@ -235,7 +235,7 @@ export function weeklyReport({ week, data, profile = {}, body, current, protein,
   const balance = food.days >= 3 && burn && burn.days >= 3 ? { kcal: food.kcal - burn.avg, kgPerWeek: +(((food.kcal - burn.avg) * 7) / 7700).toFixed(2) } : null;
 
   // InBody done this week vs the one before it.
-  const scans = withMuscleKg(data.inbody || []).filter((s) => normalizeDate(s.date)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const scans = withMuscleKg(data.inbody || []).filter((s) => normalizeDate(s.date)).sort(byDay);
   const lastIdx = scans.map((s) => inRange(week)(s.date)).lastIndexOf(true);
   let inbody = null;
   if (lastIdx >= 0) {

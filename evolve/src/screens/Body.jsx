@@ -4,7 +4,7 @@ import { useApp } from "../ctx.js";
 import { Icon, Seg, Spark, Empty } from "../ui.jsx";
 import { fmtDate, fmtNum, signed } from "../lib/i18n.js";
 import { sb, store } from "../lib/api.js";
-import { coerceNumber, mergeWeightSeries, withMuscleKg, weightTrend } from "../lib/core.js";
+import { byDay, coerceNumber, mergeWeightSeries, withMuscleKg, weightTrend } from "../lib/core.js";
 import PhotosTab from "./Photos.jsx";
 
 const ts = (d) => new Date(d + "T00:00:00").getTime();
@@ -74,7 +74,7 @@ function WeightTab() {
 
 function InbodyTab() {
   const { t, lang, data, refresh, openSheet } = useApp();
-  const scans = withMuscleKg(data.inbody).filter((s) => s.date).sort((a, b) => (a.date < b.date ? 1 : -1));
+  const scans = withMuscleKg(data.inbody).filter((s) => s.date).sort((a, b) => byDay(b, a));
   if (!scans.length) {
     return <div className="card"><Empty icon="body" title={t("noScans")} text={t("noScansText")} action={<button className="btn primary" onClick={() => openSheet("scan")}>{t("addScan")}</button>} /></div>;
   }

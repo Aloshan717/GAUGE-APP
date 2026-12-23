@@ -11,7 +11,7 @@
 // - Resting energy: Katch–McArdle (370 + 21.6 × FFM) with an InBody, else Mifflin–St Jeor.
 // - Wrist trackers misjudge energy by ~25–30 % (meta-analyses), so the watch is
 //   blended with the formula and both are corrected from your real weight trend.
-import { coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, weightTrend, goalMuscleKg } from "./core.js";
+import { byDay, coerceNumber, normalizeDate, mergeWeightSeries, withMuscleKg, weightTrend, goalMuscleKg } from "./core.js";
 
 const DAY = 86400000;
 const KCAL_PER_KG = 7700;
@@ -33,7 +33,7 @@ export const addDays = (iso, n) => isoDay(t0(iso) + n * DAY);
 export function currentBody({ weights, scans }) {
   const series = mergeWeightSeries(weights, scans);
   const latestW = series[series.length - 1] || null;
-  const sorted = withMuscleKg(scans).filter((s) => normalizeDate(s?.date)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const sorted = withMuscleKg(scans).filter((s) => normalizeDate(s?.date)).sort(byDay);
   const scan = sorted[sorted.length - 1] || null;
   const sw = coerceNumber(scan?.weight), bf = coerceNumber(scan?.body_fat);
   const ffmScan = sw != null && bf != null ? sw * (1 - bf / 100) : null;

@@ -296,15 +296,21 @@ export function fitWithin(width, height, maxSide) {
 
 // A weigh-in is a weigh-in, whether typed in or read off a scan. Merging both
 // sources means Home can never claim "no weight" while a scan is showing one.
+// Two on the same day: the one saved last counts.
 export function mergeWeightSeries(weights, inbody) {
-  const byDate = new Map();
+  const byDate = new Map(), savedAt = new Map();
+  const add = (row, point) => {
+    const at = Date.parse(row.created_at || ""), had = savedAt.get(row.date);
+    if (at < had) return;   // (without save times, the later one in the list)
+    byDate.set(row.date, point); savedAt.set(row.date, at);
+  };
   (inbody || []).forEach((s) => {
     const w = coerceNumber(s?.weight);
-    if (w != null && s.date) byDate.set(s.date, { date: s.date, weight: w, source: "scan" });
+    if (w != null && s.date) add(s, { date: s.date, weight: w, source: "scan" });
   });
   (weights || []).forEach((w) => {
     const v = coerceNumber(w?.weight);
-    if (v != null && w.date) byDate.set(w.date, { date: w.date, weight: v, source: "manual", id: w.id });
+    if (v != null && w.date) add(w, { date: w.date, weight: v, source: "manual", id: w.id });
   });
   return [...byDate.values()].sort((a, b) => new Date(a.date) - new Date(b.date));
 }
@@ -408,6 +414,9 @@ export function computePace({ curr, start, target, startDate, targetDate, goodDi
 
   let progress = span === 0 ? 100 : (moved / span) * 100;
   if (reached) progress = 100;
+  // How far it moved the wrong way since the start: in units, and as a share of the way to the target.
+  const away = !reached && moved * goodDirection < 0 ? +Math.abs(moved).toFixed(1) : 0;
+  const awayPct = away && span ? Math.abs(moved / span) * 100 : 0;
   progress = Math.max(0, Math.min(100, progress));
 
   const tRead = currDate ? new Date(currDate + "T00:00:00").getTime() : NaN;
@@ -457,7 +466,7 @@ export function computePace({ curr, start, target, startDate, targetDate, goodDi
     }
   }
 
-  return { progress, elapsed, status, color, note, daysLeft, reached, perWeek, remaining };
+  return { progress, away, awayPct, elapsed, status, color, note, daysLeft, reached, perWeek, remaining };
 }
 
 // ─── METRIC ANALYSIS ─────────────────────────────────────────────────────────
@@ -664,6 +673,23 @@ export function baselineAt(series, field, date) {
   return best;
 }
 
+// Oldest first; on the same day, the one saved last comes last.
+export const byDay = (a, b) => {
+  const x = normalizeDate(a.date), y = normalizeDate(b.date);
+  return x < y ? -1 : x > y ? 1 : (Date.parse(a.created_at || "") || 0) - (Date.parse(b.created_at || "") || 0);
+};
+
+// A scan taken on a goal's first day or the day after, once the goal is saved, is
+// where the goal starts: nobody changes in a day, so it isn't progress. Its date, or null.
+export function openingDate(goal, scans) {
+  const start = goalStartDate(goal);
+  if (!start) return null;
+  const noon = (date) => Date.parse(`${date}T12:00:00Z`), saved = Date.parse(goal.created_at || "") || noon(start);
+  const at = (s) => Date.parse(s.created_at || "") || noon(normalizeDate(s.date));
+  const first = (scans || []).filter((s) => { const d = normalizeDate(s?.date); return d && d >= start && noon(d) - noon(start) <= DAY_MS && at(s) > saved; });
+  return first.length ? normalizeDate(first.reduce((a, b) => (at(b) >= at(a) ? b : a)).date) : null;
+}
+
 // The reading a goal starts from: the one closest to its start date. Once a goal
 // has a recent one (up to two weeks old), a scan taken days later does not replace
 // it — that would wipe the progress made in between.
@@ -682,7 +708,8 @@ export function startReading(series, field, goal) {
 // ─── GOAL PROGRESS (one source for every screen) ────────────────────────────
 // Weight, body fat and Muscle Mass progress against the goal. Today's rings and
 // pace bars and the InBody tab all read this, so they can never disagree.
-// - Start value: the reading closest to the goal's start date (see startReading).
+// - Start value: the scan the goal opens with (see openingDate), or else the
+//   reading closest to its start date (see startReading).
 // - `points` holds that reading and the ones after it: nothing from before the goal
 //   counts. `history` holds every reading, for the two-week report.
 // - Pace clock starts at the goal start, or at that first reading if it came later.
@@ -692,8 +719,8 @@ export function goalTracks({ goal, weights, scans, now = Date.now() }) {
   const weightSeries = mergeWeightSeries(weights, scans);
   const scanSeries = withMuscleKg(scans)
     .filter((s) => normalizeDate(s?.date))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  const goalStart = goalStartDate(goal);
+    .sort(byDay);
+  const goalStart = goalStartDate(goal), opening = openingDate(goal, scans);
   const latestWeight = weightSeries.length ? weightSeries[weightSeries.length - 1].weight : null;
 
   const track = (key, label, unit, series, field, target, direction) => {
@@ -705,7 +732,9 @@ export function goalTracks({ goal, weights, scans, now = Date.now() }) {
       otherKind = pts.length - same.length;
       pts = same;
     }
-    const base = startReading(pts, field, goal);
+    pts = pts.filter((p, i) => normalizeDate(pts[i + 1]?.date) !== normalizeDate(p.date));   // one a day: the last saved
+    const open = opening && pts.find((p) => normalizeDate(p.date) === opening);
+    const base = open ? { date: opening, value: coerceNumber(open[field]) } : startReading(pts, field, goal);
     const history = pts;
     if (base && goalStart) pts = pts.filter((p) => normalizeDate(p.date) >= base.date);
     const last = pts[pts.length - 1], prev = pts[pts.length - 2];

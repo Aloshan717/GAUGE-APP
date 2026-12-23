@@ -1,10 +1,11 @@
 // Goal: targets, is it realistic, give-me-the-date, daily calories/protein, coach, plan.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../ctx.js";
-import { Icon, Seg, Field, Note, DateInput, Sheet } from "../ui.jsx";
+import { Icon, Seg, Note, DateInput, Sheet } from "../ui.jsx";
 import { fmtDate, fmtNum, burnLine } from "../lib/i18n.js";
-import { store } from "../lib/api.js";
-import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks } from "../lib/core.js";
+import { sb, store } from "../lib/api.js";
+import { saveScan } from "../lib/readings.js";
+import { coerceNumber, goalMuscleKg, musclePercent, goalStartDate, goalTracks, openingDate, normalizeDate } from "../lib/core.js";
 import { feasibility, consistency, goalDirection, localISO } from "../lib/body.js";
 import { weeklySets } from "../lib/plan.js";
 import { reportPeriod } from "../lib/weekly.js";
@@ -15,7 +16,7 @@ const TAG = { ok: "tagOk", warn: "tagWarn", bad: "tagBad", done: "tagDone" };
 const num = (s) => { const n = coerceNumber(s); return n == null ? null : n; };
 
 export default function Goal() {
-  const { t, lang, data, derived, user, saveGoal, toast, rtl, setTab, leaveRef, openSheet, setKcalLock } = useApp();
+  const { t, lang, data, derived, user, saveGoal, refresh, toast, rtl, setTab, leaveRef, openSheet, setKcalLock } = useApp();
   const { body, targets, maint, tips } = derived;
   const today = derived.targetOn(localISO());   // today's target: your burn so far with your goal's deficit
   const goal = data.goal;
@@ -27,6 +28,7 @@ export default function Goal() {
     m: goalMuscleKg(goal, body.weight) != null ? String(goalMuscleKg(goal, body.weight)) : "",
     d: goal?.target_date || "",
     s: "",   // start date, once you pick one yourself
+    sw: null, sf: null, sm: null,   // starting weight, body fat, muscle, once you type them
   });
   // Numbers you typed but haven't saved wait here, so leaving the page doesn't lose them.
   const draftKey = `evolve_goaldraft_${user?.id}`, goalId = goal?.id ?? null;
@@ -45,20 +47,36 @@ export default function Goal() {
     target_weight: num(draft.w), target_body_fat: num(draft.f), target_muscle_kg: num(draft.m),
     target_date: mode === "date" ? draft.d || null : null,
   }), [draft, mode]);
-  const feas = feasibility({ goal: { ...draftGoal, target_date: draftGoal.target_date || "2999-01-01" }, body, profile });
-  const feasDated = draftGoal.target_date ? feasibility({ goal: draftGoal, body, profile }) : null;
-  const fit = consistency({ goal: draftGoal, body });
   const hasTarget = draftGoal.target_weight != null || draftGoal.target_body_fat != null || draftGoal.target_muscle_kg != null;
-  const earliest = feas?.earliest;
 
   // A changed goal is a new goal: it starts today unless you pick another day, and
   // readings from before its start no longer count. An untouched one keeps its start.
-  const today0 = localISO(), oldStart = goalStartDate(goal);
+  const today0 = localISO(), oldStart = openingDate(goal, data.inbody) || goalStartDate(goal);
   const was = fromGoal();
-  const changed = !goal || ["w", "f", "m"].some((k) => num(draft[k]) !== num(was[k])) || (mode === "auto" ? earliest : draft.d) !== was.d;
+  const changed = !goal || mode === "auto" || draft.d !== was.d || ["w", "f", "m"].some((k) => num(draft[k]) !== num(was[k]));
   const start = draft.s || (changed ? today0 : oldStart || today0);
   const fresh = start !== (oldStart || today0);
-  const unsaved = goal ? changed || fresh : hasTarget;
+
+  // The numbers it starts from: your reading of that day (or the closest one), unless you type others.
+  const opens = useMemo(() => {
+    const tr = goalTracks({ goal: changed || fresh ? { ...draftGoal, start_date: start, created_at: new Date().toISOString() } : goal, weights: data.weights, scans: data.inbody });
+    const of = (x, digits) => ({ v: x.start != null ? String(+Number(x.start).toFixed(digits)) : "", date: x.start != null ? normalizeDate(x.points[0]?.date) : null });
+    return { sw: of(tr.weight, 2), sf: of(tr.bodyFat, 1), sm: of(tr.muscle, 1) };
+  }, [changed, fresh, start, goal, draftGoal, data.weights, data.inbody]);
+  const own = (k) => num(draft[k]) != null && num(draft[k]) !== num(opens[k].v);
+  const first = { sw: num(own("sw") ? draft.sw : opens.sw.v), sf: num(own("sf") ? draft.sf : opens.sf.v), sm: num(own("sm") ? draft.sm : opens.sm.v) };
+  const typed = own("sw") || own("sf") || own("sm");
+  // Typed for today, they are where you are now.
+  const now = !typed || start < (body.weightDate || "") || first.sw == null ? body : {
+    ...body, weight: first.sw, bodyFat: first.sf, muscleKg: first.sm, ffmAny: first.sf != null ? first.sw * (1 - first.sf / 100) : body.ffmAny,
+    scan: { ...body.scan, weight: first.sw, body_fat: first.sf, muscle_kg: first.sm },
+  };
+
+  const feas = feasibility({ goal: { ...draftGoal, target_date: draftGoal.target_date || "2999-01-01" }, body: now, profile });
+  const feasDated = draftGoal.target_date ? feasibility({ goal: draftGoal, body: now, profile }) : null;
+  const fit = consistency({ goal: draftGoal, body: now });
+  const earliest = feas?.earliest;
+  const unsaved = goal ? changed || fresh || typed : hasTarget || typed;
   useEffect(() => {
     if (unsaved) store.setJson(draftKey, { goalId, draft, mode });
     else if (kept()) store.del(draftKey);
@@ -72,11 +90,6 @@ export default function Goal() {
   const toSave = () => saveRef.current?.scrollIntoView({ block: "center" });
   useEffect(() => { leaveRef.current = unsaved ? setLeaving : null; return () => { leaveRef.current = null; }; }, [unsaved, leaveRef]);
   const leave = () => { leaveRef.current = null; setTab(leaving); window.scrollTo(0, 0); };
-  const from = useMemo(() => {
-    if (!fresh) return "";
-    const tr = goalTracks({ goal: { ...draftGoal, start_date: start, created_at: today0 }, weights: data.weights, scans: data.inbody });
-    return [["mWeight", tr.weight, ` ${t("kg")}`], ["mFat", tr.bodyFat, "%"], ["mMuscleShort", tr.muscle, ` ${t("kg")}`]].filter(([, x]) => x.start != null).map(([k, x, u]) => `${t(k)} ${fmtNum(x.start, 1)}${u}`).join(" · ");
-  }, [fresh, start, today0, draftGoal, data.weights, data.inbody, t]);
 
   const fail = (msg) => { setErr(msg); setLeaving(null); setTimeout(toSave, 0); return false; };
   const save = async () => {   // true once the new goal is in use
@@ -85,21 +98,35 @@ export default function Goal() {
     const date = mode === "auto" ? earliest : draft.d;
     if (!date || date <= localISO()) return fail(t("goalNeedDate"));
     if (start > localISO()) return fail(t("goalStartLate"));
+    if (typed) {
+      const { sw, sf, sm } = first, off = (v, lo, hi) => v != null && (v < lo || v > hi);
+      if (sw == null) return fail(t("goalStartWeight"));
+      if (off(sw, 25, 350) || off(sf, 2, 75) || off(sm, 10, 200) || sm >= sw) return fail(t("goalStartOff"));
+    }
     setSaving(true);
-    const dir = goalDirection({ ...draftGoal, target_date: date }, body);
+    // Typed starting numbers are a reading of the start day. Saved first: without them the goal isn't.
+    if (typed) {
+      const weightOnly = !own("sf") && !own("sm") && !(data.inbody || []).some((x) => normalizeDate(x.date) === start);
+      const r = weightOnly ? await sb.insert("weight_entries", { user_id: user.id, date: start, weight: first.sw }, { quiet: true })
+        : await saveScan({ userId: user.id, date: start, weight: first.sw, bodyFat: first.sf, muscleKg: first.sm, quiet: true });
+      if (r.error) { setSaving(false); return fail(r.error); }
+      await refresh();   // so the new goal shows with these numbers from the first moment
+    }
+    const dir = goalDirection({ ...draftGoal, target_date: date }, now);
     const tw = draftGoal.target_weight, tm = draftGoal.target_muscle_kg;
-    const { error } = await saveGoal({
+    const { error } = !changed && !fresh ? {} : await saveGoal({
       goal_type: dir === "lose" ? "cut" : dir === "gain" ? "build" : "recomp",
       start_date: start,
       target_date: date,
       target_weight: tw,
       target_body_fat: draftGoal.target_body_fat,
       target_muscle_kg: tm,
-      target_muscle: tm != null ? musclePercent(tm, "kg", tw || body.weight) : null,
+      target_muscle: tm != null ? musclePercent(tm, "kg", tw || now.weight) : null,
     });
     setSaving(false);
     if (error) return fail(error);
     store.del(draftKey);
+    setDraft((d) => ({ ...d, s: "", sw: null, sf: null, sm: null }));
     setMode("date");
     toast(t("goalSaved", { date: fmtDate(start, lang) }));
     window.scrollTo(0, 0);   // the new goal's progress starts at the top
@@ -147,17 +174,28 @@ export default function Goal() {
       <div className="card">
         <div className="card-title">{t("yourTargets")}</div>
         <div className="grid2">
-          <Field label={t("tWeight")} hint={body.weight != null ? t("nowV", { v: fmtNum(body.weight, 1) }) : null}>
-            <input className="input" inputMode="decimal" value={draft.w} onChange={set("w")} placeholder="84" />
-          </Field>
-          <Field label={t("tFat")} hint={body.bodyFat != null ? t("nowV", { v: `${fmtNum(body.bodyFat, 1)}%` }) : null}>
-            <input className="input" inputMode="decimal" value={draft.f} onChange={set("f")} placeholder="18.5" />
-          </Field>
-          <Field label={t("tMuscle")} span={mode === "date"} hint={body.muscleKg != null ? t("nowV", { v: fmtNum(body.muscleKg, 1) }) : null}>
-            <input className="input" inputMode="decimal" value={draft.m} onChange={set("m")} placeholder="65" />
-          </Field>
-          <Field label={t("tStart")}><DateInput value={start} max={today0} onChange={set("s")} /></Field>
-          {mode === "date" && <Field label={t("tDate")}><DateInput value={draft.d} min={today0} onChange={set("d")} /></Field>}
+          <div className="pair-h">{t("gcStartLbl")}<small>{start === today0 ? t("startNow") : t("startOn", { date: fmtDate(start, lang) })}</small></div>
+          <div className="pair-h" style={{ color: "var(--accent-text)" }}>{t("gcGoalLbl")}<small>{t("goalTo")}</small></div>
+        </div>
+        {[["sw", "w", "tWeight", "84"], ["sf", "f", "tFat", "18.5"], ["sm", "m", "tMuscle", "65"]].map(([a, b, label, eg]) => (
+          <div className="pair" key={b} role="group" aria-label={t(label)}>
+            <span>{t(label)}</span>
+            <div className="grid2">
+              <div>
+                <input className="input" inputMode="decimal" aria-label={`${t(label)} · ${t("gcStartLbl")}`} value={draft[a] ?? opens[a].v} onChange={set(a)} onBlur={() => draft[a] === "" && setDraft((d) => ({ ...d, [a]: null }))} />
+                {!own(a) && opens[a].date && opens[a].date !== start && <span className="hint">{t("startRead", { date: fmtDate(opens[a].date, lang) })}</span>}
+              </div>
+              <div><input className="input" inputMode="decimal" aria-label={`${t(label)} · ${t("gcGoalLbl")}`} value={draft[b]} onChange={set(b)} placeholder={eg} /></div>
+            </div>
+          </div>
+        ))}
+        <div className="pair" role="group" aria-label={t("date")}>
+          <span>{t("date")}</span>
+          <div className="grid2">
+            <DateInput aria-label={t("tStart")} value={start} max={today0} onChange={set("s")} />
+            {mode === "date" ? <DateInput aria-label={t("tDate")} value={draft.d} min={today0} onChange={set("d")} />
+              : <span className="input fixed" aria-label={t("tDate")}>{earliest && hasTarget ? fmtDate(earliest, lang) : "—"}</span>}
+          </div>
         </div>
         {/* Right under the boxes; while they are on screen and unsaved, it is too */}
         <div ref={saveRef} className={`save-bar${unsaved ? " on" : ""}`}>
@@ -174,7 +212,7 @@ export default function Goal() {
         </div>
         {fresh && (
           <div className="note plain" style={{ flexDirection: "column" }}>
-            <span><strong>{t("startFresh", { date: fmtDate(start, lang) })}</strong> {from && t("startFrom", { list: from })} {goal && t("startOld")}</span>
+            <span><strong>{t("startFresh", { date: fmtDate(start, lang) })}</strong> {goal && t("startOld")}</span>
             <div className="chips">
               {goal && oldStart && <button type="button" className="chip sm" onClick={() => setDraft((d) => ({ ...d, s: oldStart }))}>{t("startKeep", { date: fmtDate(oldStart, lang) })}</button>}
               {start !== today0 && <button type="button" className="chip sm" onClick={() => setDraft((d) => ({ ...d, s: today0 }))}>{t("startToday")}</button>}

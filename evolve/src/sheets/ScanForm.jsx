@@ -2,9 +2,10 @@
 import React, { useRef, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Field, Icon, Note, DateInput } from "../ui.jsx";
-import { sb, auth } from "../lib/api.js";
+import { auth } from "../lib/api.js";
+import { saveScan } from "../lib/readings.js";
 import { prepareScanFile } from "../lib/scanClient.js";
-import { parseScanReading, musclePercent, coerceNumber } from "../lib/core.js";
+import { parseScanReading, coerceNumber } from "../lib/core.js";
 import { localISO } from "../lib/body.js";
 
 export default function ScanForm() {
@@ -54,13 +55,8 @@ export default function ScanForm() {
     if (w == null) { setErr(kg != null ? t("scanNeedWeight") : t("scanNeedOne")); return; }
     setErr(""); setStatus("saving");
     const date = form.date || localISO();
-    const { error } = await sb.insert("inbody_scans", {
-      user_id: user.id, date, weight: w, body_fat: bf,
-      muscle_mass: kg != null ? musclePercent(kg, "kg", w) : null,   // % kept for Gauge
-      smm_kg: kg,                                                   // the kg printed as "Muscle Mass"
-    }, { optional: ["smm_kg"] });
+    const { error } = await saveScan({ userId: user.id, date, weight: w, bodyFat: bf, muscleKg: kg });
     if (error) { setStatus("confirm"); return; }
-    await sb.insert("weight_entries", { user_id: user.id, date, weight: w }, { quiet: true });
     await refresh();
     toast(t("saved"));
     closeSheet();

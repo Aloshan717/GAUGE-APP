@@ -72,6 +72,7 @@ function Chart({ tr, k, unit }) {
   const anc = (side) => ((side === "left") !== rtl ? "start" : "end");
   const dir = rtl ? "rtl" : "ltr";
   const val = (v) => `${fmtNum(v, 1)}${unit === "%" ? "%" : ` ${t("kg")}`}`;
+  const noteX = scan && Math.max(x(scan.t) - 16, L + 52), side = scan && noteX > x(scan.t) ? 1 : -1;
   const down = tr.target != null && tr.start != null ? tr.target < tr.start : (tr.direction || 0) < 0;
 
   // Month names along the bottom, never touching.
@@ -99,14 +100,15 @@ function Chart({ tr, k, unit }) {
         {months.map((m) => <text key={m.label} x={m.xx} y={H - 3} textAnchor="middle" className="gp-mo" direction={dir}>{m.label}</text>)}
         {/* The plan: a straight dotted line from the start to the goal */}
         {hasPlan && <line x1={x(startT)} y1={y(tr.start)} x2={gx} y2={gy} stroke="var(--plan)" strokeWidth="1.6" strokeDasharray="1.5 4" strokeLinecap="round" />}
-        {pts.length > 1 && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" />}
+        {/* Readings less than a week apart aren't joined: over months, that line would stand upright */}
+        {pts.length > 1 && last.t - pts[0].t >= 7 * DAY && <polyline points={pts.map((q) => `${x(q.t).toFixed(1)},${y(q.v).toFixed(1)}`).join(" ")} fill="none" stroke="var(--text)" strokeWidth="2" strokeLinejoin="round" />}
         {pts.map((q, i) => (i === pts.length - 1
           ? <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="5" fill="var(--plan)" stroke="var(--bg)" strokeWidth="2" />
           : <circle key={q.t} cx={x(q.t)} cy={y(q.v)} r="3" fill="var(--bg)" stroke="var(--text)" strokeWidth="1.4" />))}
         {scan && (
           <g>
-            <line x1={x(scan.t) - 2} y1={y(scan.v) + (down ? 6 : -6)} x2={x(scan.t) - 14} y2={y(scan.v) + (down ? 26 : -26)} stroke="var(--sub)" strokeWidth="0.8" />
-            <text x={Math.max(x(scan.t) - 16, L + 52)} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
+            <line x1={x(scan.t) + 2 * side} y1={y(scan.v) + (down ? 6 : -6)} x2={x(scan.t) + 14 * side} y2={y(scan.v) + (down ? 26 : -26)} stroke="var(--sub)" strokeWidth="0.8" />
+            <text x={noteX} y={y(scan.v) + (down ? 38 : -30)} textAnchor="middle" className="gp-note" direction={dir}>{`InBody · ${fmtDate(scan.date, lang)}`}</text>
           </g>
         )}
         {/* The goal: a flag where the plan ends */}
@@ -169,7 +171,10 @@ export default function GoalProgress() {
           const x = tracks[k];
           const ch = sinceLast(x);
           const p = x?.pace;
-          const [sKey, sColor] = p ? STATUS[p.status] || ["stEarly", "var(--sub)"] : [null, "var(--sub)"];
+          const [sKey, sBase] = p ? STATUS[p.status] || ["stEarly", "var(--sub)"] : [null, "var(--sub)"];
+          // Moved away from the goal: a striped bar and by how much, even when it's early.
+          const away = p?.away || 0, early = sKey === "stEarly";
+          const sColor = away && early ? "var(--warn)" : sBase;
           return (
             <button key={k} type="button" className="gp-col" aria-pressed={tab === k} onClick={() => setTab(k)}>
               <span className="gp-l">{t(SHORT[k])}</span>
@@ -178,14 +183,14 @@ export default function GoalProgress() {
                 {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? t("gcFirst") : t("noReading")}
               </span>
               <span className="gp-bar">
-                <span className="fill" style={{ width: `${p ? Math.round(p.progress) : 0}%`, background: sColor }} />
+                <span className={`fill${away ? " away" : ""}`} style={{ width: `${p ? Math.min(100, Math.round(away ? p.awayPct : p.progress)) : 0}%`, "--c": sColor }} />
                 {p?.elapsed != null && <span className="tick" style={{ insetInlineStart: `${Math.round(p.elapsed)}%` }} />}
               </span>
               <span className="gp-ends">
                 <span>{t("gcStartLbl")} <b className="ltr">{x?.start != null ? fmtNum(x.start, 1) : "—"}</b></span>
                 <span>{t("gcGoalLbl")} <b className="ltr">{x?.target != null ? fmtNum(x.target, 1) : "—"}</b></span>
               </span>
-              {sKey && <span className="gp-st" style={{ color: sColor }}>{t(sKey)}</span>}
+              {sKey && <span className="gp-st" style={{ color: sColor }}>{away && early ? t("gcAway", { v: `${fmtNum(away, 1)}${k === "bodyFat" ? "%" : ` ${t("kg")}`}` }) : early && x.points.length < 2 ? t("gcWait") : t(sKey)}</span>}
             </button>
           );
         })}

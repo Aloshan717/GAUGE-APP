@@ -1,6 +1,6 @@
 // Core logic tests carried over from Gauge.
 import assert from "node:assert/strict";
-import {
+import { openingDate,
   coerceNumber, normalizeDate, extractJSON, parseScanResponse,
   mergeWeightSeries, chartLabels, computePace, analyseMetric, calcCalories,
   averageDailyBurn, weekSummary,
@@ -691,6 +691,50 @@ test("newestGoal: the goal saved last is the one in use, whatever order the rows
   const bare = ({ created_at, ...g }) => ({ ...g, created_at: null });
   assert.equal(newestGoal([bare(old), bare(now)]).id, 2); assert.equal(newestGoal([bare(old), now]).id, 2); assert.equal(newestGoal([old, bare(now)]).id, 2);
   assert.equal(newestGoal([]), null); assert.equal(newestGoal(null), null);
+});
+test("goalTracks: the numbers entered right after saving a goal are its starting point", () => {
+  const goal = { start_date: "2026-12-22", created_at: "2026-12-22T18:40:00Z", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65 };
+  const row = (date, weight, body_fat, smm_kg, created_at) => ({ date, weight, body_fat, smm_kg, created_at });
+  const old = [row("2026-12-18", 83.8, 19.9, 63.7), row("2026-12-22", 84, 20.1, 63.8, "2026-12-22T09:00:00Z")];
+  const next = row("2026-12-23", 85.1, 20.7, 64.1, "2026-12-23T05:00:00Z");
+  const weighed = (date, weight, created_at) => ({ date, weight, created_at });
+  const run = (scans, weights = [], day = "2026-12-23", g = goal) => goalTracks({ goal: g, scans, weights, now: Date.parse(`${day}T12:00:00Z`) });
+  const starts = (t) => [t.weight.start, t.bodyFat.start, t.muscle.start];
+
+  // Before those numbers: the scan of the start day. After them: they are the start, not a day's progress.
+  assert.deepEqual(starts(run(old, [], "2026-12-22")), [84, 20.1, 63.8]);
+  const t = run([...old, next], [weighed("2026-12-23", 85.1, "2026-12-23T05:00:01Z")]);
+  assert.deepEqual(starts(t), [85.1, 20.7, 64.1]);
+  for (const k of ["weight", "bodyFat", "muscle"]) { assert.equal(t[k].points.length, 1); assert.equal(t[k].prev, null); assert.equal(t[k].pace.away, 0); assert.equal(t[k].startDate, "2026-12-23"); }
+  assert.deepEqual(starts(run([next, ...old])), [85.1, 20.7, 64.1]);   // whatever order the rows come in
+  // Later readings count from there; an ordinary weigh-in never moves the start.
+  const on = run([...old, next, row("2027-01-05", 84.4, 20.2, 64.3, "2027-01-05T05:00:00Z")], [weighed("2026-12-24", 84.9, "2026-12-24T05:00:00Z")], "2027-01-05");
+  assert.deepEqual(starts(on), [85.1, 20.7, 64.1]); assert.ok(on.weight.pace.progress > 20);
+  assert.equal(run(old, [weighed("2026-12-23", 83.6, "2026-12-23T05:00:00Z")]).weight.start, 84);
+  // Two days in, a scan is a reading like any other. Saved before the goal, it isn't its opening either.
+  assert.equal(openingDate(goal, [row("2026-12-24", 85, 20, 64, "2026-12-24T05:00:00Z")]), null);
+  assert.equal(openingDate(goal, old), null); assert.equal(openingDate(null, old), null);
+  // Entered again to correct it: the one saved last.
+  const fixed = row("2026-12-23", 84.9, 20.5, 64, "2026-12-23T06:00:00Z");
+  assert.deepEqual(starts(run([fixed, next, ...old])), [84.9, 20.5, 64]); assert.equal(run([fixed, next, ...old]).weight.points.length, 1);
+  // A start date in the past, with the numbers of that day typed afterwards.
+  const past = { ...goal, start_date: "2026-12-01" };
+  assert.deepEqual(starts(run([...old, row("2026-12-01", 86, 21.5, 63.2, "2026-12-23T05:00:00Z")], [], "2026-12-23", past)), [86, 21.5, 63.2]);
+  // A goal without a save time goes by the days.
+  assert.equal(run([...old, { ...next, created_at: null }], [], "2026-12-23", { ...goal, created_at: null }).weight.start, 85.1);
+});
+test("pace: moving away from the target has a size", () => {
+  const p = (curr, now = "2026-12-24", start = 84, target = 82.4) => computePace({ curr, start, target, startDate: "2026-12-22", targetDate: "2027-03-10", goodDirection: Math.sign(target - start), now: Date.parse(`${now}T12:00:00Z`) });
+  assert.equal(p(85.1).away, 1.1); assert.equal(Math.round(p(85.1).awayPct), 69); assert.equal(p(85.1).progress, 0); assert.equal(p(85.1).status, "Just started");
+  assert.equal(p(85.1, "2027-01-20").status, "Wrong direction");
+  assert.equal(p(83.6).away, 0); assert.equal(p(83.6).awayPct, 0); assert.equal(p(82).away, 0); assert.equal(p(84).away, 0);
+  assert.equal(p(63.3, "2026-12-24", 63.8, 65).away, 0.5);   // muscle: up is the way
+});
+test("mergeWeightSeries: on the same day the one saved last counts", () => {
+  const scan = { date: "2026-12-23", weight: 85.1, created_at: "2026-12-23T18:00:00Z" }, early = { id: 1, date: "2026-12-23", weight: 84.2, created_at: "2026-12-23T06:00:00Z" }, late = { id: 2, date: "2026-12-23", weight: 84.8, created_at: "2026-12-23T20:00:00Z" };
+  const one = (w, s) => { const r = mergeWeightSeries(w, s); assert.equal(r.length, 1); return r[0].weight; };
+  assert.equal(one([early], [scan]), 85.1); assert.equal(one([late, early], [scan]), 84.8); assert.equal(one([early, late], [scan]), 84.8);
+  assert.equal(one([{ date: "2026-12-23", weight: 84.2 }], [{ date: "2026-12-23", weight: 85.1 }]), 84.2);   // without save times, the weigh-in
 });
 test("startReading: a stale reading never stands in for the start", () => {
   const goal = { start_date: "2026-12-22", created_at: "2026-12-22T08:00:00Z" };
