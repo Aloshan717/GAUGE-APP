@@ -656,6 +656,21 @@ export function newestGoal(rows) {
   }, null);
 }
 
+// The ids to delete once a new goal is in use: every other one. null while the new one isn't
+// there: then the goal before it is still the one in use and nothing may be deleted.
+export function goalsToDelete(rows, newId) {
+  if (newId == null || !(rows || []).some((g) => String(g.id) === String(newId))) return null;
+  const now = newestGoal(rows).id;
+  return rows.filter((g) => g.id != null && g.id !== now).map((g) => g.id);
+}
+
+// "Start my goal from this reading" saves the same goal again with another start. The earliest
+// day it counted from before that, or null. Another goal's readings are never this one's.
+export function movedFrom(goals, goal, scans) {
+  const what = (g) => String([coerceNumber(g.target_weight), coerceNumber(g.target_body_fat), coerceNumber(g.target_muscle_kg), normalizeDate(g.target_date)]);
+  return (goal && (goals || []).filter((g) => g.id !== goal.id && what(g) === what(goal)).map((g) => countsFrom(g, scans)).filter(Boolean).sort()[0]) || null;
+}
+
 // The reading closest to a date (ties → the earlier one). That value is the
 // goal's starting point for pace.
 export function baselineAt(series, field, date) {

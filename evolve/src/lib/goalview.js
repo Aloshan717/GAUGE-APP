@@ -18,6 +18,17 @@ export function sinceLast(tr) {
   return { d, date: pts[pts.length - 2].date, color };
 }
 
+// The readings a goal counts, newest first, with only the numbers it counts: its starting weight
+// may be from one day and its starting body fat from another, and a weigh-in between the two
+// belongs to what was before. `since`: the day the goal counted from until its start was moved;
+// readings from there are listed apart (`before`).
+export function goalReadings(rows, tracks, since) {
+  const from = Object.fromEntries(KEYS.map((k) => [k, tracks[k]?.points[0]?.date])), first = Object.values(from).filter(Boolean).sort()[0];
+  const counted = rows.map((r) => ({ ...r, start: KEYS.some((k) => from[k] === r.date), ...Object.fromEntries(KEYS.map((k) => [k, from[k] && r.date >= from[k] ? r[k] : null])) }))
+    .filter((r) => KEYS.some((k) => r[k] != null));
+  return { counted, before: since && first ? rows.filter((r) => r.date < first && r.date >= since).slice(0, 2) : [] };
+}
+
 // Is there a pace to speak of yet? Not in a goal's first weeks (see judgedFrom).
 export const judged = (tr) => !!tr?.pace && tr.pace.status !== "Just started";
 

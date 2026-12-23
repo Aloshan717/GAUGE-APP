@@ -7,7 +7,7 @@ import { countsFrom, countOnce, dayReadings,
   tokenExpiry, tokenNeedsRefresh, isJwtError, isFatalRefreshFailure,
   EMPTY_DATA, mergeLoadedData, parseCachedData,
   SESSION_MUSCLES, WORKOUT_MUSCLES, workoutMuscleTabs,
-  proteinRange, directionFor, goalStartDate, baselineAt, startReading, newestGoal, composition,
+  proteinRange, directionFor, goalStartDate, baselineAt, startReading, newestGoal, goalsToDelete, movedFrom, composition,
   weightTrend, coachAnalysis, averageDayBurn, RATE_BANDS, SOURCES,
   parseScanReading, musclePercent, scanHttpError, fitWithin,
   ewmaTrend, filterRange, weightDirection, weekStrip,
@@ -694,6 +694,22 @@ test("newestGoal: the goal saved last is the one in use, whatever order the rows
   const bare = ({ created_at, ...g }) => ({ ...g, created_at: null });
   assert.equal(newestGoal([bare(old), bare(now)]).id, 2); assert.equal(newestGoal([bare(old), now]).id, 2); assert.equal(newestGoal([old, bare(now)]).id, 2);
   assert.equal(newestGoal([]), null); assert.equal(newestGoal(null), null);
+});
+test("new goal: the ones before it are deleted, and only once it is on the server", () => {
+  const g = (id, created_at, more = {}) => ({ id, created_at, start_date: created_at.slice(0, 10), target_weight: 82.4, target_date: "2027-03-10", ...more });
+  const rows = [g(1, "2026-10-29T10:00:00Z", { target_weight: 80 }), g(2, "2026-12-22T18:00:00Z"), g(3, "2026-12-23T18:00:00Z", { target_weight: 81 })];
+  assert.deepEqual(goalsToDelete(rows, 3), [1, 2]); assert.deepEqual(goalsToDelete(rows, "3"), [1, 2]);
+  assert.equal(goalsToDelete(rows.slice(0, 2), 3), null); assert.equal(goalsToDelete(rows, null), null); assert.equal(goalsToDelete(null, 3), null);
+  // edited before the old ones could be deleted: the edit is in use and stays
+  assert.deepEqual(goalsToDelete([...rows, g(4, "2026-12-24T18:00:00Z", { target_weight: 81.5 })], 3), [1, 2, 3]);
+  assert.deepEqual(goalsToDelete([rows[2]], 3), []);
+});
+test("movedFrom: only the same goal with another start, never the goal before it", () => {
+  const g = (id, start_date, more = {}) => ({ id, start_date, created_at: `2026-12-2${id}T10:00:00Z`, target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65, target_date: "2027-03-10", ...more });
+  const old = g(1, "2026-12-01", { target_weight: 80 }), was = g(2, "2026-12-20"), now = g(3, "2026-12-23");
+  assert.equal(movedFrom([old, was, now], now, []), "2026-12-20");
+  assert.equal(movedFrom([old, now], now, []), null); assert.equal(movedFrom([now], now, []), null);
+  assert.equal(movedFrom(undefined, now, []), null); assert.equal(movedFrom([old], null, []), null);
 });
 test("goalTracks: whatever is entered for a goal shows in it (the 20 Dec scan)", () => {
   const goal = { start_date: "2026-12-22", created_at: "2026-12-22T18:40:00Z", target_date: "2027-03-10", target_weight: 82.4, target_body_fat: 18, target_muscle_kg: 65 };

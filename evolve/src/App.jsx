@@ -4,7 +4,7 @@ import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
 import { fmtDate, makeT } from "./lib/i18n.js";
-import { countOnce, countsFrom, goalStartDate, goalTracks, newestGoal } from "./lib/core.js";
+import { countOnce, countsFrom, goalStartDate, goalTracks, goalsToDelete, newestGoal } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { Icon, Logo } from "./ui.jsx";
@@ -17,10 +17,10 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.22.0";
+export const VERSION = "1.23.0";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
-const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, days: [], profile: null, plan: null, planRow: null };
+const EMPTY = { weights: [], inbody: [], measurements: [], logs: [], sessions: [], goal: null, goals: [], days: [], profile: null, plan: null, planRow: null };
 
 function initialLang() {
   const s = store.get("evolve_lang");
@@ -145,6 +145,27 @@ export default function App() {
     return user;
   }, [user]);
 
+  // A new goal deletes the one before it, with every version saved of it. Only once the new
+  // one is on the server; without a connection it is done the next time the goals load.
+  // "gone", "later" (no connection) or "kept" (the database doesn't allow it).
+  const dropKey = (uid) => `evolve_goaldrop_${uid}`;
+  const clearOldGoals = useCallback(async () => {
+    const uid = ownerRef.current, newId = store.get(dropKey(uid));
+    if (!newId) return "gone";
+    const rows = await sb.select("goals", `user_id=eq.${uid}`, "created_at.desc");
+    if (!Array.isArray(rows)) return "later";
+    const ids = goalsToDelete(rows, newId), r = ids?.length ? await sb.delete("goals", ids, { quiet: true }) : { gone: 0 };
+    if (r.network) return "later";
+    store.del(dropKey(uid));
+    if (!ids || r.error || r.gone < ids.length) return "kept";
+    if (ownerRef.current === uid) setData((d) => {
+      const next = { ...d, goals: rows.filter((g) => !ids.includes(g.id)) };
+      store.setJson(`evolve_cache_${uid}`, next);
+      return next;
+    });
+    return "gone";
+  }, []);
+
   // Loads can overlap. One that began before the last one shown is dropped, so an
   // old answer never replaces newer data. Returns the goal it found.
   const loadRef = useRef({ n: 0, shown: 0 });
@@ -180,7 +201,7 @@ export default function App() {
       const next = {
         weights: keep(weights, prev.weights), inbody: keep(inbody, prev.inbody), measurements: keep(measurements, prev.measurements),
         logs: keep(logs, prev.logs), sessions: keep(sessions, prev.sessions),
-        goal: goal === undefined ? prev.goal : goal,
+        goal: goal === undefined ? prev.goal : goal, goals: keep(goals, prev.goals),
         days: keep(days, evMissing ? [] : prev.days),
         profile: Array.isArray(profiles) ? profiles[0] || null : prev.profile,
         planRow: Array.isArray(plans) ? plans[0] || null : prev.planRow,
@@ -189,8 +210,9 @@ export default function App() {
       store.setJson(`evolve_cache_${uid}`, next);
       return next;
     });
+    if (goal && store.get(dropKey(uid))) clearOldGoals();   // couldn't be done when the new goal was saved
     return goal;
-  }, [t]);
+  }, [clearOldGoals, t]);
 
   // What to say once a reading is saved: also whether the goal counts it.
   const savedReading = useCallback((date) => {
@@ -201,17 +223,21 @@ export default function App() {
   }, [t, lang]);
 
   // Save a goal and put it to use: shown at once, then read back from the server to
-  // be sure it is the one in use everywhere. { error } says why when it isn't.
+  // be sure it is the one in use everywhere. { error } says why when it isn't. `alone`: a new
+  // goal, which deletes the one before it (`old` says whether that worked, see clearOldGoals).
   const lastGoalAt = Date.parse(data.goal?.created_at || "") || 0;
-  const saveGoal = useCallback(async (row) => {
+  const saveGoal = useCallback(async (row, { alone = false } = {}) => {
     const at = new Date(Math.max(Date.now(), lastGoalAt + 1000)).toISOString();   // always after the goal it replaces
     const r = await sb.insert("goals", { ...row, user_id: ownerRef.current, created_at: at }, { optional: ["created_at", "target_muscle_kg", "start_date", "goal_type"], quiet: true });
     if (r.error) return { error: r.error === "setup" ? t("goalNotKept") : r.error };
     loadRef.current.shown = ++loadRef.current.n;   // a load already under way still carries the old goal
     if (r.data?.id != null) setData((d) => ({ ...d, goal: r.data }));
     const inUse = await refresh();
-    return { error: r.data?.id != null && inUse !== undefined && inUse?.id !== r.data.id ? t("goalNotKept") : null };
-  }, [lastGoalAt, refresh, t]);
+    if (r.data?.id != null && inUse !== undefined && inUse?.id !== r.data.id) return { error: t("goalNotKept") };
+    if (!alone || r.data?.id == null) return { error: null, old: "kept" };
+    store.set(dropKey(ownerRef.current), String(r.data.id));
+    return { error: null, old: await clearOldGoals() };
+  }, [lastGoalAt, refresh, clearOldGoals, t]);
 
   // Saved offline (no signal at the gym): send it as soon as we're online again.
   const [pending, setPending] = useState(() => queued(store.json("evolve_user")?.id).length);

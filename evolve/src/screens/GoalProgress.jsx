@@ -6,8 +6,8 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon } from "../ui.jsx";
 import { fmtDate, fmtNum } from "../lib/i18n.js";
-import { coerceNumber, dayReadings } from "../lib/core.js";
-import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft } from "../lib/goalview.js";
+import { coerceNumber, dayReadings, movedFrom } from "../lib/core.js";
+import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft, goalReadings } from "../lib/goalview.js";
 
 const SHORT = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscleShort" };
 const STATUS = {
@@ -164,21 +164,18 @@ function Way({ p, color, plan }) {
 }
 
 // The readings this goal counts, one row a day: the newest three and the ones it starts from
-// (all with a tap). Below them, dimmed, the last two from just before it.
+// (all with a tap). Below them, dimmed, the last two it no longer counts since its start was moved.
 function Readings({ onStart }) {
   const { t, lang, rtl, data, derived, openSheet } = useApp();
   const { tracks } = derived;
   const [all, setAll] = useState(false);
-  const rows = useMemo(() => dayReadings(data.weights, data.inbody), [data.weights, data.inbody]);
-  const starts = Object.fromEntries(KEYS.map((k) => [k, tracks[k]?.points[0]?.date])), from = Object.values(starts).filter(Boolean).sort()[0];
-  if (!from) return null;
-  const isStart = (r) => KEYS.some((k) => starts[k] === r.date);
-  const counted = rows.filter((r) => r.date >= from), few = all || counted.length <= 6;
-  const shown = few ? counted : counted.filter((r, i) => i < 3 || isStart(r));
-  const before = rows.filter((r) => r.date < from && (ms(from) - ms(r.date)) / DAY <= 14).slice(0, 2);
+  const { counted, before } = useMemo(() => goalReadings(dayReadings(data.weights, data.inbody), tracks, movedFrom(data.goals, data.goal, data.inbody)),
+    [data.weights, data.inbody, data.goals, data.goal, tracks]);
+  if (!counted.length) return null;
+  const few = all || counted.length <= 6, shown = few ? counted : counted.filter((r, i) => i < 3 || r.start);
   const row = (r, old) => (
     <button key={r.date} type="button" className={`gl-row${old ? " old" : ""}`} onClick={() => openSheet("reading", { date: r.date, onStart })}>
-      <span className="gl-d">{fmtDate(r.date, lang)}{!old && isStart(r) && <small>{t("gcStartLbl")}</small>}</span>
+      <span className="gl-d">{fmtDate(r.date, lang)}{!old && r.start && <small>{t("gcStartLbl")}</small>}</span>
       {[["weight", r.weight], ["bodyFat", r.bodyFat], ["muscle", r.muscle]].map(([k, v]) => (
         <span key={k} className="gl-n ltr">{v == null ? "–" : `${fmtNum(v, 1)}${k === "bodyFat" ? "%" : ""}`}</span>
       ))}

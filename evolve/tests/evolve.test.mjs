@@ -19,6 +19,8 @@ import { STR, makeT, burnLine } from "../src/lib/i18n.js";
 import { reportDoc, docText } from "../src/lib/reportdoc.js";
 import { pdfBytes } from "../src/lib/pdf.js";
 import { sculpt, partNames, partFor, sceneFor, fitWhole, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
+import { goalReadings } from "../src/lib/goalview.js";
+import { dayReadings, goalTracks } from "../src/lib/core.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { MOVES, NEAR, nearKey, moveSrc } from "../src/lib/moves.js";
@@ -384,6 +386,27 @@ test("saving a row: only the column the database refuses is left out", async () 
     sb.request = async () => ({ ok: false, status: 403, body: { code: "42501", message: "new row violates row-level security policy" } });
     assert.ok((await sb.insert("goals", { start_date: "x" }, { optional: ["start_date"], quiet: true })).error);
   } finally { sb.request = request; }
+});
+test("delete: one row or a list, and how many the database really deleted", async () => {
+  const asked = [], api = Object.create(sb);   // its own copy: the tests that wait run side by side
+  let answer = { ok: true, status: 200, body: [{ id: 1 }, { id: 2 }] };
+  api.request = async (path, o) => { asked.push(`${o.method} ${path}`); return answer; };
+  assert.deepEqual(await api.delete("goals", [1, 2], { quiet: true }), { error: null, gone: 2 });
+  answer = { ok: true, status: 200, body: [] };   // not allowed on this table: "ok", and nothing deleted
+  assert.deepEqual(await api.delete("goals", 7, { quiet: true }), { error: null, gone: 0 });
+  answer = { ok: false, status: null, network: true, body: { message: "No connection" } };
+  const r = await api.delete("goals", [3], { quiet: true }); assert.ok(r.error && r.network);
+  assert.deepEqual(asked, ["DELETE /rest/v1/goals?id=in.(1,2)", "DELETE /rest/v1/goals?id=eq.7", "DELETE /rest/v1/goals?id=in.(3)"]);
+});
+test("a goal's readings: only the numbers it counts, and nothing of the goal before it", () => {
+  const scan = (id, date, weight, body_fat, smm_kg) => ({ id, date, weight, body_fat, smm_kg, created_at: `${date}T17:00:00Z` }), weigh = (id, date, weight) => ({ id, date, weight, created_at: `${date}T05:00:00Z` });
+  const scans = [scan("a", "2026-12-10", 84.6, 20.4, 63.7)], weights = [weigh("b", "2026-12-14", 84.3), weigh("c", "2026-12-18", 84.9), weigh("d", "2026-12-22", 84.1), weigh("e", "2026-12-26", 83.8)];
+  const goal = { id: 9, start_date: "2026-12-23", created_at: "2026-12-23T10:00:00Z", target_weight: 82, target_body_fat: 18, target_muscle_kg: 65, target_date: "2027-03-10" };
+  const see = (since) => goalReadings(dayReadings(weights, scans), goalTracks({ goal, weights, scans, now: Date.parse("2026-12-27T00:00:00Z") }), since);
+  const { counted, before } = see(null);
+  assert.deepEqual(counted.map((r) => [r.date.slice(5), r.weight, r.bodyFat, r.muscle, r.start]), [["12-26", 83.8, null, null, false], ["12-22", 84.1, null, null, true], ["12-10", null, 20.4, 63.7, true]]);
+  assert.deepEqual(before, []);
+  assert.deepEqual(goalReadings([], goalTracks({ goal, weights: [], scans: [] }), "2026-12-01"), { counted: [], before: [] });
 });
 test("a send with no active energy (iPhone locked) changes nothing", async () => {
   const real = globalThis.fetch;

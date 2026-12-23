@@ -183,9 +183,11 @@ export const sb = {
     return { data: null, error, network: !!res.network };
   },
 
+  // Delete one row, or a list of them. `gone`: how many the database really deleted; it
+  // answers "ok" with none when it doesn't allow deleting from this table.
   async delete(table, id, { quiet = false } = {}) {
-    const res = await this.request(`/rest/v1/${table}?id=eq.${id}`, { method: "DELETE" });
-    if (res.ok) return { error: null };
+    const res = await this.request(`/rest/v1/${table}?id=${Array.isArray(id) ? `in.(${id.join(",")})` : `eq.${id}`}`, { method: "DELETE" });
+    if (res.ok) return { error: null, gone: Array.isArray(res.body) ? res.body.length : null };
     const error = errText(res, currentLang);
     if (!quiet) notify(error);
     return { error, network: !!res.network };
