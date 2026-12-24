@@ -1,5 +1,5 @@
 // What Home and the Goal page both say about the goal, in one place so they can't disagree.
-import { fmtDate, joinList } from "./i18n.js";
+import { fmtDate, fmtNum, joinList } from "./i18n.js";
 import { arrival, addDays } from "./body.js";
 
 export const KEYS = ["weight", "bodyFat", "muscle"];
@@ -31,6 +31,24 @@ export function goalReadings(rows, tracks, since) {
 
 // Is there a pace to speak of yet? Not in a goal's first weeks (see judgedFrom).
 export const judged = (tr) => !!tr?.pace && tr.pace.status !== "Just started";
+
+// Traffic light for a goal's progress, judged against the time gone: green on pace, yellow a
+// bit behind, red behind (or the wrong way). The first weeks are too early to call anyone
+// behind, so there it stops at yellow.
+export const paceColor = (p) => {
+  if (!p) return null;
+  if (p.color !== "neutral") return p.color;
+  return !p.away && (!p.elapsed || p.progress / p.elapsed >= 0.95) ? "ok" : "warn";
+};
+
+// What a bar from start to goal shows, in words: how much of the way is done or, when it moved
+// the other way, how far it is from the start. null with nothing but the starting point.
+export function wayText(tr, t, unit) {
+  const p = tr?.pace;
+  if (!p || (tr.points || []).length < 2) return null;
+  if (p.away) return t(tr.curr > tr.start ? "gcAbove" : "gcBelow", { v: `${fmtNum(p.away, 1)}${unit}` });
+  return t("gcDone", { n: Math.round(p.progress) });
+}
 
 // The first day whose reading says something about the pace: two weeks in, or 15% of the
 // way when that is later (the same rule as computePace). null when the goal ends before it.

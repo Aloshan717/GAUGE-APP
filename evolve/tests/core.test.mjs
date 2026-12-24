@@ -794,6 +794,9 @@ test("pace: moving away from the target has a size", () => {
   assert.equal(p(85.1, "2027-01-20").status, "Wrong direction");
   assert.equal(p(83.6).away, 0); assert.equal(p(83.6).awayPct, 0); assert.equal(p(82).away, 0); assert.equal(p(84).away, 0);
   assert.equal(p(63.3, "2026-12-24", 63.8, 65).away, 0.5);   // muscle: up is the way
+  // a number to hold: all of the way while it holds, none of it once it has moved off
+  const hold = (curr) => computePace({ curr, start: 84, target: 84, startDate: "2026-12-22", targetDate: "2027-03-10", goodDirection: -1, now: Date.parse("2026-12-24T12:00:00Z") });
+  assert.deepEqual([hold(84).progress, hold(83.5).progress, hold(85.1).progress, hold(85.1).away], [100, 100, 0, 1.1]);
 });
 // The user's own rows on 23 Dec: one InBody scan typed in twice (first under the day it was
 // entered, 22 Dec, then under its real day), and that morning's scan.

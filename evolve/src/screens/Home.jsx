@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import { useApp } from "../ctx.js";
 import { Icon, Ring } from "../ui.jsx";
 import { fmtDate, fmtNum, joinList, burnLine } from "../lib/i18n.js";
-import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft } from "../lib/goalview.js";
+import { KEYS, LABEL, sinceLast, judged, paceColor, goalSummary, daysLeft } from "../lib/goalview.js";
 import { localISO, addDays, dayRow, arrival } from "../lib/body.js";
 import { coerceNumber } from "../lib/core.js";
 import { MealChips } from "../sheets/Sheets.jsx";
@@ -17,14 +17,6 @@ import BodyStage from "./BodyStage.jsx";
 
 const COLOR = { weight: "var(--accent)", bodyFat: "var(--fat)", muscle: "var(--muscle)" };
 const STATUS_COLOR = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", neutral: "var(--accent)" };
-// Traffic light for a goal's progress, judged against the time gone: green on
-// pace, yellow a bit behind, red behind (or the wrong way). The first fortnight
-// is too early to call anyone behind, so there it stops at yellow.
-const paceColor = (p) => {
-  if (!p) return null;
-  if (p.color !== "neutral") return p.color;
-  return !p.elapsed || p.progress / p.elapsed >= 0.95 ? "ok" : "warn";
-};
 
 // The ring around what's left to eat: slow, layered colour that keeps moving.
 function KcalRing({ value, label, over }) {
@@ -83,7 +75,7 @@ export default function Home() {
             const toward = tr?.target != null ? <><span aria-hidden="true">{lang === "ar" ? "←" : "→"}</span> {fmtNum(tr.target, 1)} {unitOf(k)}</> : unitOf(k);
             return (
               <div className="ring-col" key={k}>
-                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.progress} time={p && !early ? p.elapsed ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
+                <Ring value={has ? fmtNum(tr.curr, 1) : "—"} unit={toward} progress={p?.progress} time={p ? p.planned ?? 0 : undefined} color={STATUS_COLOR[paceColor(p)] || "var(--surface3)"} />
                 <span className="row small strong" style={{ gap: 5, color: "var(--text2)", whiteSpace: "nowrap" }}><span className="dot" style={{ background: COLOR[k] }} />{t(LABEL[k])}</span>
                 {p && (
                   <span className="ring-pct">
@@ -91,7 +83,7 @@ export default function Home() {
                     {early ? <b style={{ color: "var(--sub)" }}>{t("gcToGo", { v: `${fmtNum(p.remaining, 1)}${k === "bodyFat" ? "%" : ` ${unitOf(k)}`}` })}</b>
                       : <b className="ltr" style={{ color: STATUS_COLOR[paceColor(p)] }}>{Math.round(p.progress)}%</b>}
                     {/* The plan shows as the grey ring only; screen readers still hear it. */}
-                    {!early && <span className="sr-only"> · {t("legendPlanned")} {Math.round(p.elapsed ?? 0)}%</span>}
+                    <span className="sr-only"> · {t("legendPlanned")} {Math.round(p.planned ?? 0)}%</span>
                   </span>
                 )}
                 {ch ? (
@@ -101,9 +93,9 @@ export default function Home() {
             );
           })}
         </div>
-        {/* Outer ring and its % = where you are on the way; inner grey ring = where the plan has you by today (once the pace is judged). */}
+        {/* Outer ring and its % = where you are on the way; inner grey ring = where the plan has you by today, from the first day on. */}
         <div className="legend">
-          {keys.some((k) => judged(tracks[k])) && <>
+          {keys.some((k) => tracks[k]?.pace) && <>
             <span><span style={{ width: 14, height: 5, borderRadius: 3, background: "var(--accent)" }} />{t("legendActual")}</span>
             <span><span style={{ width: 14, height: 4, borderRadius: 2, background: "var(--sub)" }} />{t("legendPlanned")}</span>
           </>}

@@ -7,13 +7,10 @@ import { useApp } from "../ctx.js";
 import { Icon } from "../ui.jsx";
 import { fmtDate, fmtNum } from "../lib/i18n.js";
 import { coerceNumber, dayReadings, movedFrom } from "../lib/core.js";
-import { KEYS, LABEL, sinceLast, judged, goalSummary, daysLeft, goalReadings } from "../lib/goalview.js";
+import { KEYS, LABEL, sinceLast, judged, paceColor, wayText, goalSummary, daysLeft, goalReadings } from "../lib/goalview.js";
 
 const SHORT = { weight: "mWeight", bodyFat: "mFat", muscle: "mMuscleShort" };
-const STATUS = {
-  "On track": ["gsOk", "var(--ok)"], "Target reached": ["stDone", "var(--ok)"], "Slightly behind": ["stSlight", "var(--warn)"],
-  Behind: ["stBehind", "var(--bad)"], "Wrong direction": ["stWrong", "var(--bad)"], "Date passed": ["datePassed", "var(--bad)"],
-};
+const STATUS = { "On track": "gsOk", "Target reached": "stDone", "Slightly behind": "stSlight", Behind: "stBehind", "Wrong direction": "stWrong", "Date passed": "datePassed" };
 const DAY = 86400000;
 const ms = (iso) => new Date(String(iso).slice(0, 10) + "T00:00:00").getTime();
 
@@ -145,20 +142,15 @@ function Chart({ tr, k, unit }) {
   );
 }
 
-// From start to goal: the start line, a dot where you are, the goal at the far end. Moved the
-// wrong way, the dot stands behind the start line.
-function Way({ p, color, plan }) {
-  if (!p) return <span className="gp-way" aria-hidden="true" />;
-  const pos = p.away ? -1 : Math.round(p.progress);
+// From start to goal, always filling the same way: how much of it is done (the same share as the
+// ring on Home), and a mark where the plan has you by today. Moved the wrong way, the bar is
+// empty and the words under it say how far.
+function Way({ p, color }) {
+  const pos = p ? Math.round(p.progress) : 0;
   return (
-    <span className="gp-way" aria-hidden="true" style={{ "--c": color }}>
-      <span className="in">
-        {pos > 0 && <i className="go" style={{ width: `${pos}%` }} />}
-        {pos < 0 && <i className="off" />}
-        <i className="line" />
-        {plan && p.elapsed != null && <i className="tick" style={{ insetInlineStart: `${Math.round(p.elapsed)}%` }} />}
-        <i className="dot" style={{ insetInlineStart: pos < 0 ? "calc(6px - var(--back))" : `${pos}%` }} />
-      </span>
+    <span className="gp-way" aria-hidden="true">
+      {pos > 0 && <i className="go" style={{ width: `${pos}%`, background: color }} />}
+      {p?.planned != null && <i className="tick" style={{ insetInlineStart: `${Math.round(p.planned)}%` }} />}
     </span>
   );
 }
@@ -221,14 +213,13 @@ export default function GoalProgress({ onStart }) {
       <div className="gp-legend">
         <span><i className="l-act" />{t("gcActual")}</span>
         <span><i className="l-plan" />{t("gcPlan")}</span>
-        {KEYS.some((k) => judged(tracks[k])) && <span><i className="l-now" />{t("gcPlanToday")}</span>}
+        {KEYS.some((k) => tracks[k]?.pace) && <span><i className="l-now" />{t("legendPlanned")}</span>}
       </div></>}
       <div className="gp-cols">
         {KEYS.map((k) => {
           const x = tracks[k], ch = sinceLast(x), p = x?.pace;
           // The first two weeks say how much is left; after that, how it's going.
-          const [sKey, color] = (judged(x) && STATUS[p.status]) || [null, p?.away ? "var(--warn)" : "var(--ok)"];
-          const u = k === "bodyFat" ? "%" : ` ${t("kg")}`;
+          const color = `var(--${paceColor(p) || "ok"})`, u = k === "bodyFat" ? "%" : ` ${t("kg")}`, way = wayText(x, t, u);
           return (
             <button key={k} type="button" className="gp-col" aria-pressed={tab === k} onClick={() => setTab(k)}>
               <span className="gp-l">{t(SHORT[k])}</span>
@@ -236,12 +227,13 @@ export default function GoalProgress({ onStart }) {
               <span className="gp-ch" title={ch ? fmtDate(ch.date, lang) : undefined}>
                 {ch ? <><b className="ltr">{ch.d > 0 ? "+" : ch.d < 0 ? "−" : ""}{fmtNum(Math.abs(ch.d), 1)}{k === "bodyFat" ? "%" : ""}</b> {t("gcSinceLast")}</> : x?.curr != null ? t("gcFirst") : t("noReading")}
               </span>
-              <Way p={p} color={color} plan={judged(x)} />
+              <Way p={p} color={color} />
               <span className="gp-ends">
                 <span>{t("gcStartLbl")} <b className="ltr">{x?.start != null ? fmtNum(x.start, 1) : "—"}</b></span>
                 <span>{t("gcGoalLbl")} <b className="ltr">{x?.target != null ? fmtNum(x.target, 1) : "—"}</b></span>
               </span>
-              {p && <span className="gp-st" style={{ color: sKey ? color : "var(--sub)" }}>{sKey ? t(sKey) : t("gcToGo", { v: `${fmtNum(p.remaining, 1)}${u}` })}</span>}
+              {way && <span className="gp-st" style={{ color }}>{way}</span>}
+              {p && <span className="gp-left">{judged(x) ? t(STATUS[p.status]) : t("gcToGo", { v: `${fmtNum(p.remaining, 1)}${u}` })}</span>}
             </button>
           );
         })}

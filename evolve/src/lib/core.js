@@ -413,7 +413,7 @@ export function computePace({ curr, start, target, startDate, targetDate, goodDi
   const moved = curr - base;
   const reached = (target - curr) * goodDirection <= 0;
 
-  let progress = span === 0 ? 100 : (moved / span) * 100;
+  let progress = span === 0 ? 0 : (moved / span) * 100;   // a number to hold (start = target): 100% while it holds, see `reached`
   if (reached) progress = 100;
   // How far it moved the wrong way since the start: in units, and as a share of the way to the target.
   const away = !reached && moved * goodDirection < 0 ? +Math.abs(moved).toFixed(1) : 0;
@@ -423,10 +423,10 @@ export function computePace({ curr, start, target, startDate, targetDate, goodDi
   const tRead = currDate ? new Date(currDate + "T00:00:00").getTime() : NaN;
   const asOf = isFinite(tRead) ? Math.min(nowMs, tRead) : nowMs;
 
-  let elapsed = null;
-  if (tStart != null && tEnd > tStart) {
-    elapsed = Math.max(0, Math.min(100, ((asOf - tStart) / (tEnd - tStart)) * 100));
-  }
+  // The share of the time gone: by the latest reading, which is what the pace is judged by, and
+  // by today, which is where the plan's mark stands.
+  const gone = (at) => (tStart != null && tEnd > tStart ? Math.max(0, Math.min(100, ((at - tStart) / (tEnd - tStart)) * 100)) : null);
+  const elapsed = gone(asOf), planned = gone(nowMs);
 
   const daysLeft = Math.ceil((tEnd - nowMs) / 86400000);
   const daysElapsed = tStart != null ? Math.max(0, Math.floor((asOf - tStart) / 86400000)) : 0;
@@ -467,7 +467,7 @@ export function computePace({ curr, start, target, startDate, targetDate, goodDi
     }
   }
 
-  return { progress, away, awayPct, elapsed, status, color, note, daysLeft, reached, perWeek, remaining };
+  return { progress, away, awayPct, elapsed, planned, status, color, note, daysLeft, reached, perWeek, remaining };
 }
 
 // ─── METRIC ANALYSIS ─────────────────────────────────────────────────────────

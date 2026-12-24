@@ -19,7 +19,7 @@ import { STR, makeT, burnLine } from "../src/lib/i18n.js";
 import { reportDoc, docText } from "../src/lib/reportdoc.js";
 import { pdfBytes } from "../src/lib/pdf.js";
 import { sculpt, partNames, partFor, sceneFor, fitWhole, VERTEX, FRAGMENT, LOOKS } from "../src/lib/anatomy3d.js";
-import { goalReadings } from "../src/lib/goalview.js";
+import { goalReadings, judged, paceColor, wayText, KEYS } from "../src/lib/goalview.js";
 import { dayReadings, goalTracks } from "../src/lib/core.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -386,6 +386,25 @@ test("saving a row: only the column the database refuses is left out", async () 
     sb.request = async () => ({ ok: false, status: 403, body: { code: "42501", message: "new row violates row-level security policy" } });
     assert.ok((await sb.insert("goals", { start_date: "x" }, { optional: ["start_date"], quiet: true })).error);
   } finally { sb.request = request; }
+});
+test("the bars from start to goal: one way to read them, in words too, and the mark from the first day", () => {
+  const en = makeT("en"), ar = makeT("ar"), now = Date.parse("2026-12-24T09:00:00Z");
+  const g = { id: 1, start_date: "2026-12-14", target_date: "2027-03-23", target_weight: 82.7, target_body_fat: 18, target_muscle_kg: 64.8, created_at: "2026-12-14T06:00:00Z" };
+  const scan = (date, weight, body_fat, smm_kg) => ({ date, weight, body_fat, smm_kg, created_at: `${date}T07:00:00Z` });
+  const all = [scan("2026-12-14", 85.1, 20.7, 64.1), scan("2026-12-20", 84, 20.1, 63.8), scan("2026-12-24", 83.6, 19.9, 63.6)];
+  const run = (scans) => goalTracks({ goal: g, weights: [], scans, now }), say = (tr, k, t) => wayText(tr[k], t, k === "bodyFat" ? "%" : ` ${t("kg")}`);
+  const tr = run(all);
+  assert.deepEqual(KEYS.map((k) => say(tr, k, en)), ["63% of the way", "30% of the way", "0.5 kg below start"]);
+  assert.deepEqual(KEYS.map((k) => say(tr, k, ar)), ["63% من الطريق", "30% من الطريق", "تحت البداية بـ 0.5 كجم"]);
+  assert.deepEqual(KEYS.map((k) => [judged(tr[k]), Math.round(tr[k].pace.elapsed), paceColor(tr[k].pace)]), [[false, 10, "ok"], [false, 10, "ok"], [false, 10, "warn"]]);
+  // weight and fat going up from the start: above it, never a bar the other way
+  const up = run([scan("2026-12-14", 84, 20.1, 63.8), scan("2026-12-24", 85.1, 20.7, 64.1)]);
+  assert.deepEqual(KEYS.map((k) => say(up, k, en)), ["1.1 kg above start", "0.6% above start", "30% of the way"]);
+  assert.deepEqual(KEYS.map((k) => up[k].pace.progress > 0), [false, false, true]);
+  // the mark is where the plan is today, also when the latest reading is days old; the pace is judged by that reading
+  const first = run(all.slice(0, 1)).weight.pace; assert.deepEqual([Math.round(first.planned), first.elapsed], [10, 0]);
+  // only the starting point, no reading at all, no pace
+  assert.equal(say(run(all.slice(0, 1)), "weight", en), null); assert.equal(say(run([]), "weight", en), null); assert.equal(paceColor(null), null);
 });
 test("a new goal without readings: no pace tip from the readings of the goal before it", () => {
   const day = (n) => new Date(NOW - n * 86400000).toISOString().slice(0, 10), up = [[14, 84], [7, 84.6], [0, 85.1]].map(([n, weight]) => ({ date: day(n), weight }));
