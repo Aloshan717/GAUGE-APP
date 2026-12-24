@@ -178,10 +178,12 @@ select.input { appearance: none; }
 .input.sm { min-height: 40px; font-size: 16px; padding: 0 8px; text-align: center; }   /* 16px+: iPhone zooms the page into smaller fields */
 .err { color: var(--bad); font-size: 13px; line-height: 1.45; }
 .okmsg { color: var(--accent-text); font-size: 13px; line-height: 1.45; }
+.mv-steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.55; color: var(--text2); }
 
 /* ── Sheets ────────────────────────────────────────────── */
 .sheet-wrap { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
 .scrim { position: absolute; inset: 0; border: none; background: var(--scrim); }
+.sheet:focus { outline: none; }
 .sheet {
   position: relative; width: 100%; max-width: 560px; max-height: 90%; overflow-y: auto; background: var(--bg); border-top: 1px solid var(--line);
   border-radius: 26px 26px 0 0; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px;

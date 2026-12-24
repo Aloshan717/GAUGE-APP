@@ -48,6 +48,7 @@ export function Account() {
       <Row title={t("watchRow")} onClick={() => openSheet("sync", { fromAccount: true })} action={t("setUp")}
         sub={lastWatch ? t("watchOn", { date: fmtDate(lastWatch, lang) }) : p.sync_key_hash ? t("watchSet") : t("watchOff")} />
       {admin?.admin && <Row title={t("invite")} sub={t("inviteSub")} action={<Icon name="mail" size={18} />} onClick={() => openSheet("invite", { fromAccount: true })} />}
+      <Row title={t("moveTitle")} sub={t("moveSub")} action={<Icon name="swap" size={18} />} onClick={() => openSheet("move", { fromAccount: true })} />
       <Row title={t("myData")} sub={t("myDataSub")} action={<Icon name="lock" size={16} />} color="var(--muted)" />
       <button className="btn danger" onClick={signOut}>{t("signOut")}</button>
       <div className="small muted center">

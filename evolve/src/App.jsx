@@ -7,6 +7,7 @@ import { fmtDate, makeT } from "./lib/i18n.js";
 import { bornAt, countOnce, countsFrom, goalStartDate, goalTime, goalTracks, goalsToDelete, lastSaved, newestGoal, newGoalTime, savedSince, startsEmpty } from "./lib/core.js";
 import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
+import { BROUGHT } from "./sheets/Move.jsx";
 import { Icon, Logo } from "./ui.jsx";
 import SignIn, { SetPassword } from "./screens/SignIn.jsx";
 import Home from "./screens/Home.jsx";
@@ -17,7 +18,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.24.0";
+export const VERSION = "1.25.0";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const bornKey = (uid) => `evolve_goalborn_${uid}`;
@@ -266,6 +267,12 @@ export default function App() {
     }
     setPending(queued(uid).length);
   }, [refresh, setTrainSession]);
+
+  // Just moved in from another icon: say what came back.
+  useEffect(() => {
+    const back = store.json(BROUGHT);
+    if (mode === "app" && back?.count) { store.del(BROUGHT); setSheet({ name: "move", back }); }
+  }, [mode]);
 
   useEffect(() => {
     if (mode !== "app") return;

@@ -10,6 +10,7 @@ import { FRONT, BACK } from "../src/lib/bodymap.js";
 import { e1rm, bestOf, recordKind, recordIndex, volumeOf, restSeconds } from "../src/lib/train.js";
 import { reportPeriod, weekWeight, calorieCheckin, weeklyReport, goalKey, MAX_STEP, pastPeriods, periodBefore } from "../src/lib/weekly.js";
 import { remapDone } from "../src/lib/queue.js";
+import { makeCopy, readCopy, bringBack } from "../src/lib/carry.js";
 import { dayRows, lastSeven } from "../src/lib/foodlog.js";
 import { primeSound, scheduleBeep, cancelBeep } from "../src/lib/sound.js";
 import { restingEnergy, formulaMaintenance, maintenance, dailyTargets, goalDirection, feasibility, consistency, currentBody, adaptiveMaintenance, watchAverage, coachTips, localISO,
@@ -1278,6 +1279,53 @@ test("app icon: every file the page, the manifest and the logo name is there, at
   assert.equal(links.length, 3); assert.equal(listed.length, 3);
   for (const [f, s] of [...links, ...listed]) assert.equal(side(f), s, f);
   assert.ok(existsSync(at(`public/${/BASE_URL\}([\w.-]+)/.exec(read("src/ui.jsx"))[1]}`)));
+});
+
+test("a new icon: what is only on the phone goes into a file and comes back whole", async () => {
+  const phone = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => m.delete(k), m }; };
+  const was = globalThis.localStorage, get = (k) => JSON.parse(localStorage.getItem(k)), set = (k, v) => localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));
+  const today = localISO(), pics = new Map(), shot = (n) => new Blob([Uint8Array.from({ length: 70000 }, (_, i) => (i * n) % 256)], { type: "image/jpeg" });
+  try {
+    const old = globalThis.localStorage = phone(), session = { date: today, slots: [], done: { a: [{ kg: 60, reps: 8 }] } };
+    set("evolve_token", "secret-token"); set("evolve_refresh", "secret-refresh"); set("evolve_sync_key_u1", "secret-key"); set("evolve_cache_u1", { big: 1 }); set("evolve_meals_u2", [{ name: "hers" }]);
+    set("evolve_meals_u1", [{ name: "Oats", kcal: 400, protein: 20, uses: 9 }, { name: "Rice", kcal: 600, protein: 40, uses: 2 }]);
+    set("evolve_food_items_u1", { [today]: [{ id: "f1", kcal: 400, kind: "add", at: 5 }], "2026-12-01": [{ id: "f0", kcal: 90, kind: "add", at: 1 }] });
+    set("evolve_myex_u1", [{ name: "Sled", photo: "data:x" }]); set("evolve_train_u1", session); set("evolve_kcal_lock_u1", { kcal: 2100, goalKey: "g", since: "2026-12-14" });
+    set("evolve_week_seen_u1", "w51"); set("evolve_plan_choice", "no");
+    const photos = [{ date: "2026-12-01", angle: "front", at: 7, blob: shot(3) }, { date: "2026-12-15", angle: "back", at: 8, blob: shot(7) }];
+    const made = await makeCopy("u1", { list: async () => photos });
+    assert.deepEqual(made.count, { photos: 2, meals: 2, own: 1, food: 2 }); assert.equal(made.photosLost, false);
+    const text = await made.blob.text(); assert.ok(!/secret|hers|"big"/.test(text));
+    // no photos to be read: said, never left out quietly
+    assert.equal((await makeCopy("u1", { list: async () => { throw new Error("x"); } })).photosLost, true);
+    // the wrong file, a cut one, someone else's
+    assert.equal(readCopy("hello", "u1").error, "carryNotCopy"); assert.equal(readCopy('{"a":1}', "u1").error, "carryNotCopy");
+    assert.equal(readCopy(text.slice(0, -400), "u1").error, "carryCut"); assert.equal(readCopy(text, "u2").error, "carryOther");
+    // the new icon has been used a little already
+    globalThis.localStorage = phone(); set("evolve_token", "new");
+    set("evolve_meals_u1", [{ name: "oats", kcal: 420, protein: 21, uses: 1 }, { name: "Eggs", kcal: 200, protein: 18, uses: 0 }]);
+    set("evolve_food_items_u1", { [today]: [{ id: "f9", kcal: 200, kind: "add", at: 9 }] }); set("evolve_kcal_lock_u1", { kcal: 2180, goalKey: "g", since: today });
+    const io = { list: async () => [...pics.values()], put: async (p) => { pics.set(p.date + p.angle, p); } };
+    for (let again = 0; again < 2; again++) {   // twice changes nothing more
+      assert.deepEqual(await bringBack(readCopy(text, "u1").copy, "u1", io), { count: made.count, lost: { photos: 0, other: 0 } });
+      assert.deepEqual(get("evolve_meals_u1").map((m) => [m.name, m.kcal, m.uses]), [["oats", 420, 9], ["Rice", 600, 2], ["Eggs", 200, 0]]);
+      assert.deepEqual(get("evolve_food_items_u1")[today].map((x) => x.id), ["f1", "f9"]); assert.equal(get("evolve_food_items_u1")["2026-12-01"].length, 1);
+      assert.equal(get("evolve_kcal_lock_u1").kcal, 2100); assert.deepEqual(get("evolve_train_u1"), session); assert.equal(get("evolve_myex_u1")[0].photo, "data:x");
+      assert.equal(localStorage.getItem("evolve_week_seen_u1"), "w51"); assert.equal(localStorage.getItem("evolve_plan_choice"), "no"); assert.equal(localStorage.getItem("evolve_token"), "new");
+      assert.equal(pics.size, 2);
+    }
+    for (const p of photos) { const q = pics.get(p.date + p.angle); assert.equal(q.at, p.at); assert.deepEqual(new Uint8Array(await q.blob.arrayBuffer()), new Uint8Array(await p.blob.arrayBuffer())); }
+    // "the day's total" set later replaces what the file has for that day; a later calorie change and logged sets stay
+    set("evolve_food_items_u1", { [today]: [{ id: "f10", kcal: 1500, kind: "set", at: 20 }] }); const later = { kcal: 1990, goalKey: "g", since: "2099-01-01" }, mine = { date: today, done: { b: [{ kg: 5 }] } };
+    set("evolve_kcal_lock_u1", later); set("evolve_train_u1", mine);
+    await bringBack(readCopy(text, "u1").copy, "u1", io);
+    assert.deepEqual(get("evolve_food_items_u1")[today].map((x) => x.id), ["f10"]); assert.deepEqual(get("evolve_kcal_lock_u1"), later); assert.deepEqual(get("evolve_train_u1"), mine);
+    // no room: counted, so the old icon isn't deleted
+    globalThis.localStorage = phone(); localStorage.setItem = () => { throw new Error("full"); };
+    const full = await bringBack(readCopy(text, "u1").copy, "u1", { list: async () => [], put: async () => { throw new Error("full"); } });
+    assert.equal(full.lost.photos, 2); assert.ok(full.lost.other >= 4); assert.equal(full.count.photos, 0);
+    assert.ok(old.m.get("evolve_meals_u1"));
+  } finally { globalThis.localStorage = was; }
 });
 
 await Promise.all(pending);

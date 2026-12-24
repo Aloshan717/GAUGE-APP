@@ -19,10 +19,12 @@ function db() {
 }
 const done = (t) => new Promise((resolve, reject) => { t.oncomplete = () => resolve(); t.onerror = () => reject(t.error); t.onabort = () => reject(t.error); });
 
-export async function savePhoto({ uid, date, angle, blob }) {
+export const savePhoto = (p) => putPhoto({ ...p, at: Date.now() });
+// Also for a photo carried over from another icon, which keeps the time it was taken.
+export async function putPhoto({ uid, date, angle, blob, at }) {
   const d = await db();
   const t = d.transaction(STORE, "readwrite");
-  t.objectStore(STORE).put({ id: `${uid}|${date}|${angle}`, uid, date, angle, blob, at: Date.now() });
+  t.objectStore(STORE).put({ id: `${uid}|${date}|${angle}`, uid, date, angle, blob, at: at || Date.now() });
   await done(t);
   try { navigator.storage?.persist?.(); } catch { /* best effort */ }
 }
