@@ -1270,6 +1270,16 @@ test("leg days: head and shoes stay in view and clear of the text, from every si
   }
 });
 
+test("app icon: every file the page, the manifest and the logo name is there, at its size", () => {
+  const at = (f) => new URL(`../${f}`, import.meta.url), read = (f) => readFileSync(at(f), "utf8");
+  const side = (f) => { const b = readFileSync(at(`public/${f}`)); assert.equal(b.toString("latin1", 1, 4), "PNG", f); assert.equal(b.readUInt32BE(16), b.readUInt32BE(20), f); return b.readUInt32BE(16); };
+  const links = [...read("index.html").matchAll(/<link rel="(?:apple-touch-)?icon"[^>]*>/g)].map(([l]) => [/href="\/([^"]+)"/.exec(l)[1], +/sizes="(\d+)x/.exec(l)[1]]);
+  const listed = JSON.parse(read("public/manifest.webmanifest")).icons.map((i) => [i.src, parseInt(i.sizes, 10)]);
+  assert.equal(links.length, 3); assert.equal(listed.length, 3);
+  for (const [f, s] of [...links, ...listed]) assert.equal(side(f), s, f);
+  assert.ok(existsSync(at(`public/${/BASE_URL\}([\w.-]+)/.exec(read("src/ui.jsx"))[1]}`)));
+});
+
 await Promise.all(pending);
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);
