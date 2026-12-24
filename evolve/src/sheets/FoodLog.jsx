@@ -1,11 +1,13 @@
-// Food log: the last 7 days in numbers, and a table of every day — calories,
-// protein, burn and the difference from your target. Tap a day to see or fix it.
+// Food log: what you logged today (tap an entry to correct it), the last 7 days in
+// numbers, and a table of every day — calories, protein, burn and the difference from
+// your target. Tap a day to see or fix it.
 import React, { useMemo } from "react";
 import { useApp } from "../ctx.js";
 import { Icon } from "../ui.jsx";
 import { fmtDate, fmtNum, signedIso } from "../lib/i18n.js";
 import { localISO, liveAdjust } from "../lib/body.js";
 import { dayRows, lastSeven } from "../lib/foodlog.js";
+import Entries from "./Entries.jsx";
 
 const sign = (n) => signedIso(n);
 
@@ -39,7 +41,7 @@ export default function FoodLog() {
   const target = derived.targets?.kcal;
   const w = useWeekFood();
   const rows = useMemo(() => dayRows({ days: data.days, sessions: data.sessions, today, n: 30, target, targetFor: derived.targetFor }), [data.days, data.sessions, today, target, derived]);
-  const open = (date) => openSheet("fuel", { date, backTo: { name: "foodlog" } });
+  const open = (date) => openSheet("fuel", { date, entries: true, backTo: { name: "foodlog" } });
   const stat = (v, l, color) => (
     <div className="box" style={{ padding: "9px 10px" }}>
       <div className="num" style={{ fontSize: 22, lineHeight: 1.15, color }}>{v}</div>
@@ -48,6 +50,14 @@ export default function FoodLog() {
   );
   return (
     <>
+      <div className="card tight" style={{ gap: 10 }}>
+        <div className="row between">
+          <span className="card-title">{t("flToday")}</span>
+          <button type="button" className="pill-add" onClick={() => openSheet("fuel", { date: today, backTo: { name: "foodlog" } })}><Icon name="plus" size={15} stroke={2.4} />{t("logFood")}</button>
+        </div>
+        <Entries date={today} total empty={t("flNoneToday")} />
+      </div>
+
       <div className="card tight" style={{ gap: 10 }}>
         <div className="row between">
           <span className="card-title">{t("flWeek")}</span>

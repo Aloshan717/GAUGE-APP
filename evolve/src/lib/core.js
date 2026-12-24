@@ -33,7 +33,8 @@ export function coerceNumber(v) {
   }
 
   if (typeof v === "string") {
-    const s = v.trim();
+    // An Arabic keyboard types ٨٥٫٥
+    const s = v.trim().replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/٫/g, ".").replace(/٬/g, "");
     if (!s || /^(null|n\/?a|none|-|—)$/i.test(s)) return null;
     const cleaned = s.replace(/,(\d{1,2})\b/, ".$1").replace(/[^0-9.-]/g, "");
     if (!cleaned || cleaned === "-" || cleaned === ".") return null;

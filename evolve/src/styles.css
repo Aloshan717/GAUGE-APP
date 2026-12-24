@@ -189,6 +189,8 @@ select.input { appearance: none; }
   border-radius: 26px 26px 0 0; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px;
   animation: up 0.22s ease-out;
 }
+/* The sheet scrolls; nothing in it is squeezed to fit (a table with hidden overflow would lose its rows). */
+.sheet > * { flex-shrink: 0; }
 @keyframes up { from { transform: translateY(30px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 /* Title + ✕ pinned at the top of the sheet, over its full width. The sheet has no top padding of its own:
@@ -441,8 +443,12 @@ code.key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 .fl-row.today { background: var(--accent-soft); }
 .fl-row.empty .d1 { color: var(--muted); font-weight: 600; }
 .fl-items { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--line); }
-.fl-item { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.fl-item + .fl-item { border-top: 1px solid var(--line); }
+.fl-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 6px 0; border: none; background: none; color: inherit; text-align: start; }
+.fl-item + .fl-item, .fl-edit + .fl-item, .fl-item + .fl-edit { border-top: 1px solid var(--line); }
+.fl-what, .fl-nums { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.fl-what .strong { overflow-wrap: anywhere; }
+.fl-nums { flex: none; align-items: flex-end; font-size: 14px; }
+.fl-edit { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
 
 
 /* ── Home: today's workout on the body ─────────────────── */

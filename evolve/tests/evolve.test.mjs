@@ -11,7 +11,8 @@ import { e1rm, bestOf, recordKind, recordIndex, volumeOf, restSeconds } from "..
 import { reportPeriod, weekWeight, calorieCheckin, weeklyReport, goalKey, MAX_STEP, pastPeriods, periodBefore } from "../src/lib/weekly.js";
 import { remapDone } from "../src/lib/queue.js";
 import { makeCopy, readCopy, bringBack } from "../src/lib/carry.js";
-import { dayRows, lastSeven } from "../src/lib/foodlog.js";
+import { coerceNumber } from "../src/lib/core.js";
+import { dayRows, lastSeven, itemsFor, addItem, updateItem, removeItem } from "../src/lib/foodlog.js";
 import { primeSound, scheduleBeep, cancelBeep } from "../src/lib/sound.js";
 import { restingEnergy, formulaMaintenance, maintenance, dailyTargets, goalDirection, feasibility, consistency, currentBody, adaptiveMaintenance, watchAverage, coachTips, localISO,
   dayTarget, liveAdjust, kcalFloor, typicalMuscleRate, addDays } from "../src/lib/body.js";
@@ -1281,6 +1282,25 @@ test("app icon: every file the page, the manifest and the logo name is there, at
   assert.ok(existsSync(at(`public/${/BASE_URL\}([\w.-]+)/.exec(read("src/ui.jsx"))[1]}`)));
 });
 
+test("food entries: one can be corrected in place, and deleting a set total brings back what it replaced", () => {
+  const was = globalThis.localStorage, m = new Map(); globalThis.localStorage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+  try {
+    const d = "2026-12-24", kcal = () => itemsFor(d).map((x) => x.kcal);
+    const a = addItem(d, { kcal: 400, protein: 20, name: "Oats" }), b = addItem(d, { kcal: 7000, protein: 45 }), at = itemsFor(d)[1].at;
+    updateItem(d, b, { kcal: 700, protein: 45, name: " Lunch " });
+    assert.deepEqual(itemsFor(d).map((x) => [x.id, x.kcal, x.protein, x.name]), [[a, 400, 20, "Oats"], [b, 700, 45, "Lunch"]]); assert.equal(itemsFor(d)[1].at, at);
+    const set = addItem(d, { kcal: 1500, protein: 90, kind: "set", was: { kcal: 1100, protein: 65 } }); addItem(d, { kcal: 200 });
+    assert.deepEqual(kcal(), [1500, 200]); assert.equal(itemsFor(d)[0].was.kcal, 1100);
+    updateItem(d, set, { kcal: 1600, protein: 90 }); removeItem(d, set);
+    assert.deepEqual(kcal(), [400, 700, 200]);
+    removeItem(d, "nothing"); assert.equal(kcal().length, 3);
+    // a total set before 1.26 has nothing to bring back
+    const e = "2026-12-20", old = addItem(e, { kcal: 1000, kind: "set" }); removeItem(e, old); assert.deepEqual(itemsFor(e), []);
+  } finally { globalThis.localStorage = was; }
+});
+test("numbers typed on an Arabic keyboard are read", () => {
+  assert.equal(coerceNumber("٨٥٫٥"), 85.5); assert.equal(coerceNumber("٦٥٠"), 650); assert.equal(coerceNumber("١٬٢٠٠"), 1200); assert.equal(coerceNumber("1,200"), 1200); assert.equal(coerceNumber("85,5"), 85.5);
+});
 test("a new icon: what is only on the phone goes into a file and comes back whole", async () => {
   const phone = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => m.delete(k), m }; };
   const was = globalThis.localStorage, get = (k) => JSON.parse(localStorage.getItem(k)), set = (k, v) => localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v));

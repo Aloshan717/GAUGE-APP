@@ -12,10 +12,12 @@ let seq = 0;
 const newId = () => `f${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 export const itemsFor = (date) => all()[date] || [];
-export function addItem(date, { kcal = 0, protein = 0, name = "", kind = "add" }) {
+export function addItem(date, { kcal = 0, protein = 0, name = "", kind = "add", was }) {
   const db = all();
   const item = { id: newId(), kcal: Math.round(kcal || 0), protein: Math.round(protein || 0), name: String(name || "").trim(), kind, at: Date.now() };
-  // "Set the day's total" replaces what came before.
+  // "Set the day's total" replaces what came before, and remembers it (`was`: the totals
+  // it replaced), so deleting it brings that back.
+  if (kind === "set" && was) item.was = { ...was, items: db[date] || [] };
   db[date] = kind === "set" ? [item] : [...(db[date] || []), item];
   // Keep about two months.
   const cut = addDays(date, -62);
@@ -23,9 +25,15 @@ export function addItem(date, { kcal = 0, protein = 0, name = "", kind = "add" }
   store.setJson(key(), db);
   return item.id;
 }
+// A correction keeps the entry's time and place in the day.
+export function updateItem(date, id, { kcal = 0, protein = 0, name = "" }) {
+  const db = all();
+  db[date] = (db[date] || []).map((x) => (x.id === id ? { ...x, kcal: Math.round(kcal || 0), protein: Math.round(protein || 0), name: String(name || "").trim() } : x));
+  store.setJson(key(), db);
+}
 export function removeItem(date, id) {
   const db = all();
-  db[date] = (db[date] || []).filter((x) => x.id !== id);
+  db[date] = (db[date] || []).flatMap((x) => (x.id !== id ? [x] : x.was?.items || []));
   if (!db[date].length) delete db[date];
   store.setJson(key(), db);
 }

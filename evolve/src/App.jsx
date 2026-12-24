@@ -4,8 +4,8 @@ import { AppCtx } from "./ctx.js";
 import { store, auth, sb, setNotify, setApiLang, readAuthHash, isMissingTable } from "./lib/api.js";
 import { queued, flush, onQueue, remapDone } from "./lib/queue.js";
 import { fmtDate, makeT } from "./lib/i18n.js";
-import { bornAt, countOnce, countsFrom, goalStartDate, goalTime, goalTracks, goalsToDelete, lastSaved, newestGoal, newGoalTime, savedSince, startsEmpty } from "./lib/core.js";
-import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
+import { bornAt, countOnce, coerceNumber, countsFrom, goalStartDate, goalTime, goalTracks, goalsToDelete, lastSaved, newestGoal, newGoalTime, normalizeDate, savedSince, startsEmpty } from "./lib/core.js";
+import { currentBody, maintenance, dailyTargets, dayTarget, burnByDate, dayRow, feasibility, consistency, coachTips, localISO } from "./lib/body.js";
 import { goalKey } from "./lib/weekly.js";
 import { BROUGHT } from "./sheets/Move.jsx";
 import { Icon, Logo } from "./ui.jsx";
@@ -18,7 +18,7 @@ import Planner from "./screens/Planner.jsx";
 import Sheets from "./sheets/Sheets.jsx";
 import { NewReportDot } from "./sheets/Weekly.jsx";
 
-export const VERSION = "1.25.0";
+export const VERSION = "1.26.0";
 const REFRESH_MS = 5 * 60 * 1000;   // reload data this often while the app is open
 
 const bornKey = (uid) => `evolve_goalborn_${uid}`;
@@ -110,6 +110,32 @@ export default function App() {
   const toast = useCallback((msg, action) => { setToastMsg(action ? { msg, action } : msg); }, []);
   useEffect(() => { if (!toastMsg) return; const id = setTimeout(() => setToastMsg(""), toastMsg.action ? 6000 : Math.min(8000, Math.max(3200, toastMsg.length * 75))); return () => clearTimeout(id); }, [toastMsg]);
   useEffect(() => { setNotify((m) => setToastMsg(m)); }, []);
+
+  // Change a day's calories and protein: change({ kcal, protein }) → the new totals.
+  // Answers { error } or { kcal, protein, was }: what it is now and what it was.
+  // One at a time, each from the totals the one before it left. What the server took is
+  // shown at once, so a reload that fails afterwards can't bring the old total back.
+  const daysRef = useRef(rows.days);
+  daysRef.current = rows.days;
+  const dayQueue = useRef(Promise.resolve());
+  const changeDay = useCallback((date, change) => {
+    const run = async () => {
+      const uid = ownerRef.current, now = dayRow(daysRef.current, date) || {};
+      const was = { kcal: coerceNumber(now.kcal_in) || 0, protein: coerceNumber(now.protein_g) || 0 }, next = change(was);
+      const row = { user_id: uid, date, kcal_in: Math.max(0, Math.round(next.kcal)), protein_g: Math.max(0, Math.round(next.protein)), updated_at: new Date().toISOString() };
+      const r = await sb.upsert("ev_days", row, "user_id,date");
+      if (r.error === "setup") setSetupMissing(true);
+      if (r.error) return { error: r.error === "setup" ? t("setupMissing") : r.error };
+      loadRef.current.shown = ++loadRef.current.n;   // a load already under way still carries the old total
+      const join = (days) => [...(days || []).filter((d) => normalizeDate(d?.date) !== date), { ...now, ...row, ...r.data }];
+      daysRef.current = join(daysRef.current);
+      if (ownerRef.current === uid) setData((d) => { const all = { ...d, days: join(d.days) }; store.setJson(`evolve_cache_${uid}`, all); return all; });
+      return { error: null, kcal: row.kcal_in, protein: row.protein_g, was };
+    };
+    const p = dayQueue.current.then(run);
+    dayQueue.current = p.catch(() => {});
+    return p;
+  }, [t]);
 
   // Session from an email link
   useEffect(() => {
@@ -343,7 +369,7 @@ export default function App() {
   const closeSheet = useCallback(() => setSheet(null), []);
 
   const ctx = {
-    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, saveGoal, newGoalAt, readingAt, saveProfile, setupMissing,
+    t, lang, theme, rtl: lang === "ar", user, data, setData, derived, refresh, changeDay, saveGoal, newGoalAt, readingAt, saveProfile, setupMissing,
     tab, setTab, leaveRef, openSheet, closeSheet, sheet, toast, savedReading, changeLang, changeTheme, bodyLook, changeBodyLook, signOutLocal, version: VERSION,
     trainSession, setTrainSession, planDraft, setPlanDraft, pending, flushQueue, kcalLock, setKcalLock,
   };

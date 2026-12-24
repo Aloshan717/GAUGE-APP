@@ -12,8 +12,9 @@ import SwapSheet from "./Swap.jsx";
 import Setup from "./Setup.jsx";
 import AddExercise from "./AddExercise.jsx";
 import WatchSync from "./WatchSync.jsx";
-import { myMeals, saveMeal, deleteMeal, addMealTo, restoreDay } from "../lib/meals.js";
+import { myMeals, saveMeal, deleteMeal, usedMeal } from "../lib/meals.js";
 import { itemsFor, addItem, removeItem } from "../lib/foodlog.js";
+import Entries from "./Entries.jsx";
 import FoodLog from "./FoodLog.jsx";
 import ExerciseInfo from "./ExerciseInfo.jsx";
 import Summary from "./Summary.jsx";
@@ -117,8 +118,8 @@ function MeasureForm() {
 }
 
 // Your saved meals: one tap adds one (with Undo); "Edit" removes them.
-export function MealChips({ date, row, onAdded, limit }) {
-  const { t, user, refresh, toast } = useApp();
+export function MealChips({ date, onAdded, limit }) {
+  const { t, changeDay, refresh, toast } = useApp();
   const [, setRev] = useState(0);
   const meals = myMeals();            // read fresh each time: a meal saved in the sheet shows up right away
   const [edit, setEdit] = useState(false);
@@ -127,12 +128,18 @@ export function MealChips({ date, row, onAdded, limit }) {
   const add = async (meal) => {
     if (busy) return;
     setBusy(true);
-    const { error, before } = await addMealTo({ userId: user.id, date, meal, row });
+    const { error } = await changeDay(date, (d) => ({ kcal: d.kcal + (meal.kcal || 0), protein: d.protein + (meal.protein || 0) }));
     setBusy(false);
     if (error) return;
+    usedMeal(meal.name);
     const itemId = addItem(date, { kcal: meal.kcal, protein: meal.protein, name: meal.name });
-    await refresh();
-    toast(t("mealAdded", { name: meal.name }), { label: t("undo"), run: async () => { await restoreDay({ userId: user.id, date, before }); removeItem(date, itemId); refresh(); } });
+    refresh();
+    // Undo takes out the entry as it is by then (it may have been corrected or deleted meanwhile).
+    toast(t("mealAdded", { name: meal.name }), { label: t("undo"), run: async () => {
+      const it = itemsFor(date).find((x) => x.id === itemId);
+      if (!it || (await changeDay(date, (d) => ({ kcal: d.kcal - it.kcal, protein: d.protein - it.protein }))).error) return;
+      removeItem(date, itemId); refresh();
+    } });
     onAdded?.();
   };
   const shown = limit ? meals.slice(0, limit) : meals;
@@ -156,58 +163,38 @@ export function MealChips({ date, row, onAdded, limit }) {
 }
 
 function FuelForm({ ctx }) {
-  const { t, lang, data, derived, refresh, closeSheet, openSheet, toast, user } = useApp();
+  const { t, data, derived, changeDay, refresh, closeSheet, openSheet, toast } = useApp();
   const [date, setDate] = useState(ctx?.date || localISO());
-  const [armed, setArmed] = useState(null);
-  const [, setRev] = useState(0);
   const [mode, setMode] = useState("add");
   const [k, setK] = useState("");
   const [p, setP] = useState("");
   const [asMeal, setAsMeal] = useState(false);
   const [mealName, setMealName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [, setRev] = useState(0);
   const row = dayRow(data.days, date) || {};
   const curK = coerceNumber(row.kcal_in) || 0, curP = coerceNumber(row.protein_g) || 0;
   const tg = derived.targets;
   const save = async () => {
     const dk = coerceNumber(k), dp = coerceNumber(p);
     if (dk == null && dp == null) return;
-    const next = {
-      user_id: user.id, date,
-      kcal_in: Math.max(0, Math.round(mode === "add" ? curK + (dk || 0) : dk ?? curK)),
-      protein_g: Math.max(0, Math.round(mode === "add" ? curP + (dp || 0) : dp ?? curP)),
-      updated_at: new Date().toISOString(),
-    };
-    setBusy(true);
-    const { error } = await sb.upsert("ev_days", next, "user_id,date");
+    setBusy(true); setErr("");
+    const next = await changeDay(date, (d) => (mode === "add" ? { kcal: d.kcal + (dk || 0), protein: d.protein + (dp || 0) } : { kcal: dk ?? d.kcal, protein: dp ?? d.protein }));
     setBusy(false);
-    if (error) return;
+    if (next.error) { setErr(next.error); return; }
     if (asMeal && mealName.trim() && mode === "add") saveMeal({ name: mealName, kcal: dk || 0, protein: dp || 0 });
     addItem(date, mode === "add"
       ? { kcal: dk || 0, protein: dp || 0, name: asMeal ? mealName : "" }
-      : { kcal: next.kcal_in, protein: next.protein_g, kind: "set" });
-    await refresh(); toast(asMeal && mealName.trim() && mode === "add" ? t("mealSaved", { name: mealName.trim() }) : t("saved"));
+      : { kcal: next.kcal, protein: next.protein, kind: "set", was: next.was });
+    refresh(); toast(asMeal && mealName.trim() && mode === "add" ? t("mealSaved", { name: mealName.trim() }) : t("saved"));
     if (ctx?.backTo) openSheet(ctx.backTo.name, ctx.backTo.opts); else closeSheet();
   };
-  // Take back one entry: the day's totals go down by it.
-  const items = itemsFor(date);
-  const known = items.reduce((a, x) => ({ k: a.k + x.kcal, p: a.p + x.protein }), { k: 0, p: 0 });
-  const earlier = items.some((x) => x.kind === "set") ? 0 : Math.max(0, curK - known.k);
-  const removeEntry = async (it) => {
-    if (armed !== it.id) { setArmed(it.id); return; }
-    setArmed(null);
-    const { error } = await sb.upsert("ev_days", { user_id: user.id, date, kcal_in: Math.max(0, Math.round(curK - it.kcal)), protein_g: Math.max(0, Math.round(curP - it.protein)), updated_at: new Date().toISOString() }, "user_id,date");
-    if (error) return;
-    removeItem(date, it.id);
-    setRev((r) => r + 1);
-    await refresh();
-    toast(t("flRemoved"));
-  };
-  const time = (ms) => new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-nu-latn" : "en-GB", { hour: "numeric", minute: "2-digit" }).format(new Date(ms));
   return (
     <>
       <div className="small sub">{t("fuelIntro")}</div>
-      <MealChips date={date} row={row} />
+      {ctx?.entries && <Entries date={date} />}
+      <MealChips date={date} onAdded={() => setRev((r) => r + 1)} />
       <Seg options={[["add", t("modeAdd")], ["set", t("modeSet")]]} value={mode} onChange={setMode} label={t("fuelSheet")} />
       <div className="grid2">
         <Field label={t("fieldKcal")}><input className="input" inputMode="numeric" value={k} onChange={(e) => setK(e.target.value)} placeholder={mode === "set" && curK ? String(curK) : "650"} /></Field>
@@ -222,24 +209,8 @@ function FuelForm({ ctx }) {
       <Field label={t("forDay")}><DayPicker value={date} onChange={setDate} /></Field>
       <div className="small muted">{t("soFar", { k: fmtNum(curK), p: fmtNum(curP) })}{tg?.kcal ? ` · ${t("targetsLine", { k: fmtNum(derived.targetOn(date).kcal), p: fmtNum(tg.protein) })}` : ""}</div>
       <button className="btn primary lg" onClick={save} disabled={busy}>{busy ? t("saving") : t("save")}</button>
-      {(items.length > 0 || earlier > 0) && (
-        <div className="fl-items">
-          <div className="label" style={{ margin: 0 }}>{t("flEntries", { date: fmtDate(date, lang) })}</div>
-          {items.map((it) => (
-            <div key={it.id} className="fl-item">
-              <span className="grow">
-                <span className="strong">{it.name || (it.kind === "set" ? t("flSetTo") : t("flAdded"))}</span>
-                <span className="small muted"> · {time(it.at)}</span>
-              </span>
-              <span className="small strong">{fmtNum(it.kcal)} {t("kcal")}{it.protein ? ` · ${fmtNum(it.protein)} ${t("g")}` : ""}</span>
-              <button type="button" className={armed === it.id ? "btn danger sm" : "del"} onClick={() => removeEntry(it)} onBlur={() => setArmed(null)} aria-label={`${t("del")} ${it.name || ""}`}>
-                {armed === it.id ? t("delQ") : <Icon name="trash" size={16} />}
-              </button>
-            </div>
-          ))}
-          {earlier > 0 && <div className="small muted">{t("flEarlier", { k: fmtNum(earlier) })}</div>}
-        </div>
-      )}
+      {err && <div className="err" role="alert">{err}</div>}
+      {!ctx?.entries && <Entries date={date} />}
       <button className="link" style={{ alignSelf: "center" }} onClick={() => openSheet("foodlog")}>{t("flOpen")}</button>
     </>
   );

@@ -208,7 +208,7 @@ export default function Home() {
       {goal && targets && !targets.kcal && (
         <div className="note warn"><Icon name="info" size={16} color="var(--warn)" /><span>{t("needProfile")} <button className="link" style={{ padding: 0, minHeight: 0 }} onClick={() => openSheet("profile")}>{t("addProfile")}</button></span></div>
       )}
-      <MealChips date={today} row={row} limit={4} />
+      <MealChips date={today} limit={4} />
       <div className="row between small muted" style={{ gap: 8 }}>
         <span className="row" style={{ gap: 5 }}>
           {!lastWatch ? t("notSynced")
